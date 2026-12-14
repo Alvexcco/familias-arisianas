@@ -12,6 +12,14 @@ Este site funciona em um único arquivo HTML, sem dependências externas. Abra i
 
 Retirar a marca de uma família mantém a pessoa no cadastro global. Excluir uma árvore mantém os cadastros pessoais. Excluir uma pessoa remove o cadastro e os vínculos em todas as árvores.
 
+## Árvore geral de Arísia
+
+Abra **Geral** para ver todas as pessoas deste navegador, inclusive quem ainda não pertence a uma família. Cada ficha aparece uma vez. Os cartões mostram as famílias da pessoa. Use **Localizar** para buscar por nome ou família, a moldura para ver a árvore inteira e **Gerar imagem** para baixar o PNG completo ou leve. Na ficha, **Ver em Arísia** centraliza a pessoa na visão geral.
+
+### Pais de famílias diferentes
+
+Vincule os dois genitores na ficha do filho. Se cada genitor já participa diretamente de uma família, ambos aparecem nas árvores um do outro. A borda azul-clara indica a participação automática por filiação. Essa participação não cria uma ficha, não pressupõe casamento e não altera as famílias escolhidas para o filho. Se o vínculo deixar de existir, as participações manuais continuam valendo. Para manter alguém em várias árvores, use **Editar famílias** na ficha.
+
 ## Avisos
 
 Um genitor de fora é uma situação possível. Em Avisos, confira a ficha e escolha se deve incluir o genitor, revisar o vínculo ou deixá-lo externo. A imagem da árvore só desenha os membros dessa árvore. Os avisos também cobrem anos de nascimento incompatíveis e rótulos de filho ou filha sem genitor vinculado. O sistema impede ciclos de filiação, pais repetidos e mais de dois genitores por pessoa. Há um vínculo de cônjuge por pessoa. Esses limites são do modelo atual.
@@ -31,7 +39,9 @@ Use o primeiro nome único ou o nome completo. Confira as coincidências de nome
 
 ## Armazenamento
 
-Dados e fotos ficam no navegador, usando IndexedDB e armazenamento local como alternativa. Não há contas, servidor ou sincronização entre dispositivos. Duas abas abertas ao mesmo tempo podem sobrescrever alterações. Guarde backups antes de atualizar, limpar o navegador ou mudar de endereço. O menu de três pontos salva todas as famílias, fotos e pessoas sem família em JSON. Restaurar um backup completo substitui todo o cadastro. O JSON antigo de árvore individual abre a revisão de importação de uma família.
+Dados e fotos ficam no navegador, usando IndexedDB e armazenamento local como alternativa. Não há contas, servidor ou sincronização entre dispositivos. Se o cadastro mudar em outra aba, recarregue a página antes de editar. Guarde backups antes de atualizar, limpar o navegador ou mudar de endereço. O menu de três pontos salva todas as famílias, fotos e pessoas sem família em JSON. Restaurar um backup completo substitui todo o cadastro. O JSON antigo de árvore individual abre a revisão de importação de uma família.
+
+Para atualizar, continue usando o mesmo endereço, navegador e perfil. Evite limpar os dados do site. Na primeira gravação com pessoas já cadastradas, esta versão guarda uma cópia do cadastro anterior no navegador. Para baixá-la, acesse **⋯ → Baixar cópia anterior**. Para salvar o estado atual fora do navegador, use **⋯ → Backup completo (JSON)**.
 
 Mantenha os backups e a versão pessoal com dados reais fora de repositórios públicos. O arquivo JSON não é criptografado.
 
