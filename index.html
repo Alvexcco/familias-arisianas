@@ -221,6 +221,7 @@ small{font-weight:400}
 #dialogLinks .auto{border-color:#498c9d}
 .automatic{border-left:3px solid #67cbe4;padding:8px 12px;margin-bottom:12px;color:#cef7ff;background:#19374b;font-size:16px;font-weight:400}
 .automatic:empty{display:none}
+#entry label.auto-select{display:flex;align-items:center;gap:8px}
 #live{font-weight:400}
 #list .row{flex-wrap:wrap}
 #entry .row:last-child{flex-wrap:wrap}
@@ -254,6 +255,13 @@ article button{font-weight:400;line-height:1}
 #jump{padding:6px 10px;background:#16172af5;border:1px solid #76799c;color:#ffe09b}
 #panel .actions #generalAction{border-color:#a4c2f9;color:#e4f3ff}
 #dialogLinks .auto{white-space:normal}
+#sameNames{display:grid;gap:10px;margin:12px 0;max-height:48dvh;overflow:auto}
+#sameNames button{height:auto;white-space:normal;text-align:left;overflow-wrap:anywhere}
+#sameNames .personTile small{display:block;white-space:normal}
+#sameNames+.row{flex-wrap:wrap}
+#compareNames{height:auto;white-space:normal;width:100%;margin:8px 0}
+#review .nameChoice{display:flex;align-items:center;gap:8px;font-size:16px}
+#panel .actions:has(#namesList){flex-wrap:wrap}
 </style>
 <header>
 <div class="brand"><svg viewBox="0 0 40 44" width="42" height="44" aria-hidden="true"><path fill="#7c4329" d="M1 10 20 1 39 10V33L20 43 1 33Z"/><path fill="#b47041" d="M1 10 20 20V43L1 33Z"/><path fill="#93472a" d="M1 21l5 3v5l-5-3zm12 10 7 3v5l-7-3z"/><path fill="#d79555" d="M6 29l5 3v5l-5-3zm6-5 5 2v5l-5-2z"/><path fill="#542f26" d="M24 27l5-3v5l-5 3zm9-1 6-3v5l-6 3z"/><path fill="#629d39" d="M1 10H39V19L34 22V18L28 21V26L20 30L13 26V22L8 19V23L1 20Z"/><path fill="#99ce3d" d="M1 10 20 19V27L14 24V20L7 17V20L1 17Z"/><path fill="#bcf465" d="M1 10 20 1 39 10 20 20Z"/><path fill="#8dd341" d="M7 13 16 9 22 12 13 16ZM21 5 26 3 36 9 31 12ZM19 17 26 13 30 15 23 19Z"/></svg>Arisianas</div>
@@ -286,7 +294,174 @@ article button{font-weight:400;line-height:1}
 <dialog id="modal"></dialog><input hidden type="file" id="upload" accept=".json">
 <script>
 const normalizeName=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ')
-function parseFamily(raw){
+// Cada trecho descreve um parentesco diferente. Um avô nunca ocupa a vaga de genitor.
+const isLeader=role=>/(?:^|[/;|])\s*(matriarca|patriarca)\s*(?=$|[/;|])/i.test(role||'')
+function combineRoles(...roles){
+ const list=new Map()
+ for(const role of roles)for(const part of (role||'').split(/\s*[/;|]\s*/)){
+  const key=normalizeName(part).replace(/^(mae|pai|filh[oa]) (de|da|do) /,'$1 ')
+  if(key&&!list.has(key))list.set(key,part.trim())
+ }
+ return [...list.values()].sort((a,b)=>Number(isLeader(b))-Number(isLeader(a))).join(' / ')
+}
+function repeatNames(people){
+ const groups=new Map()
+ for(const p of people){
+  const key=normalizeName(p.name)
+  if(!groups.has(key))groups.set(key,[])
+  groups.get(key).push(p)
+ }
+ return [...groups.values()].filter(group=>group.length>1)
+}
+function joinStatus(values){
+ const value=values.join('')
+ return (value.includes('☠')?'☠':'')+(value.includes('❓')?'❓':'')||values.find(Boolean)||''
+}
+// As referências são sempre IDs. A união é feita em uma cópia e validada antes de salvar.
+function joinRecords(v,ids){
+ const set=new Set(ids),first=ids[0],rename=id=>set.has(id)?first:id
+ const rows=ids.map(id=>v.people.find(p=>p.id===id))
+ if(rows.some(p=>!p||normalizeName(p.name)!==normalizeName(rows[0].name)))throw Error('Confira os nomes das fichas.')
+ const one={...rows[0]}
+ for(const [field,label] of Object.entries({birth:'anos de nascimento',death:'anos de falecimento',place:'locais de nascimento',photo:'fotos',partner:'cônjuges',sibling:'referências de irmãos'})){
+  const values=[...new Set(rows.map(p=>p[field]).filter(Boolean))]
+  if(values.length>1)throw Error('As fichas têm '+label+' diferentes. Confira os dados antes de unir.')
+  if(values.length)one[field]=values[0]
+ }
+ one.parents=[...new Set(rows.flatMap(p=>p.parents))]
+ one.notes=[...new Set(rows.map(p=>p.notes).filter(Boolean))].join('\n\n')
+ one.status=joinStatus(rows.map(p=>p.status))
+ if(rows.some(p=>p.manualParents))one.manualParents=true
+ if(one.parents.length!==1||one.manualParents)delete one.identifiedParent
+ delete one.separateName
+ const people=v.people.filter(p=>!set.has(p.id)||p.id===first).map(item=>{
+  const p=item.id===first?one:item
+  const q={...p,parents:[...new Set(p.parents.map(rename))]}
+  for(const field of ['partner','sibling','identifiedParent'])if(p[field])q[field]=rename(p[field])
+  if(q.partner&&q.parents.includes(q.partner))throw Error('A união criaria um vínculo de cônjuge e genitor com a mesma pessoa.')
+  if(q.id===first&&(q.partner===first||q.sibling===first||q.parents.includes(first)))throw Error('Estas fichas têm um vínculo entre si.')
+  return q
+ })
+ const families=v.families.map(f=>{
+  let group=f.members.filter(m=>set.has(m.id))
+  if(!group.length)return f
+  let member={...group[0],id:first,role:combineRoles(...group.map(m=>m.role))}
+  const levels=group.map(m=>m.level).filter(Number.isInteger)
+  if(levels.length)member.level=Math.min(...levels)
+  return {...f,members:f.members.flatMap(m=>m===group[0]?[member]:set.has(m.id)?[]:[m])}
+ })
+ const result={...v,people,families}
+ validate(result)
+ return result
+}
+// A árvore pode exibir um cartão único sem alterar as fichas salvas.
+let model,nameGroups,aliases
+const canonical=id=>aliases.get(id)||id
+const visiblePerson=id=>model.people.find(p=>p.id===canonical(id))
+function projectNames(){
+ model=reg;aliases=new Map();nameGroups=[]
+ for(const rows of repeatNames(reg.people)){
+  const key=normalizeName(rows[0].name)
+  const ids=rows.map(p=>p.id)
+  const separate=rows.some(p=>p.separateName===key)
+  const shared=reg.families.some(f=>ids.every(id=>membership(f,id)))
+  let info={rows,ids,separate,grouped:false}
+  nameGroups.push(info)
+  if(separate||!shared||!key.includes(' '))continue
+  try{
+   model=joinRecords(model,ids)
+   for(const id of ids.slice(1))aliases.set(id,ids[0])
+   info.grouped=true
+  }catch(e){info.reason=e.message}
+ }
+ if(aliases.size)model=identifyParents(model)
+}
+function nameReview(group){
+ const {rows,ids,grouped}=group
+ let merged,reason
+ try{merged=joinRecords(reg,ids)}catch(e){reason=e.message}
+ show('<h2>Mesmo nome</h2><p>'+(grouped?'A árvore reúne os papéis em um cartão. As fichas originais continuam salvas.':'Compare os dados antes de unir as fichas.')+'</p><div id="sameNames"></div>'+
+ (reason?'<p class="notice">'+esc(reason)+'</p>':'')+
+ '<div class="row"><button id="keepNames">São pessoas diferentes</button><button class="primary" id="joinNames">Unir fichas</button></div>')
+ for(const p of rows){
+  const roles=reg.families.filter(f=>membership(f,p.id)).map(f=>[f.title,membership(f,p.id).role].filter(Boolean).join(' · '))
+  const b=document.createElement('button')
+  b.className='personTile'
+  b.innerHTML=face(p)+'<div><b>'+esc(p.name)+'</b><small>'+esc([...roles,dates(p),p.place,p.notes].filter(Boolean).join(' · ')||'Sem família')+'</small><small>Editar esta ficha →</small></div>'
+  b.onclick=()=>edit(p);$('sameNames').append(b)
+ }
+ $('keepNames').disabled=!!group.separate
+ $('keepNames').onclick=()=>commit({...reg,people:reg.people.map(p=>ids.includes(p.id)?{...p,separateName:normalizeName(p.name)}:p)})
+ $('joinNames').disabled=!merged
+ $('joinNames').onclick=()=>{
+  if(confirm('Unir as fichas de '+rows[0].name+' em todas as famílias? Os vínculos passarão para uma ficha única.'))commit(merged,()=>detail(find(ids[0])))
+ }
+}
+function listNames(){
+ show('<h2>Nomes repetidos</h2><p>Confira as fichas para unir os registros ou manter homônimos separados.</p><div id="sameNames"></div>')
+ for(const g of nameGroups){
+  let b=document.createElement('button')
+  b.textContent=g.rows[0].name+' · '+g.rows.length+' fichas'+(g.grouped?' · cartão único':g.separate?' · separadas':' · revisar')
+  b.onclick=()=>nameReview(g);$('sameNames').append(b)
+ }
+}
+function relation(role){
+ const clauses=normalizeName(role||'').split(/\s*[/;|]\s*/).filter(Boolean)
+ const part=clauses.find(t=>/^filh[oa]\b/.test(t))||clauses.find(t=>!isLeader(t))||clauses[0]||''
+ const [,kind,key]=part.match(/^(\S+)(?:\s+(?:adotiv[oa]\s+)?(?:(?:de|da|do)\s+)?(.+))?$/)||[]
+ return {kind,key,child:kind==='filho'||kind==='filha'}
+}
+function nameMatches(people,key){
+ if(!key)return []
+ return people.filter(p=>{
+  const name=normalizeName(p.name)
+  return name===key||name.startsWith(key+' ')||name.startsWith(key+'_')
+ })
+}
+function parentMatches(v,f,key){
+ const hits=nameMatches(v.people,key)
+ if(hits.length<2)return hits
+ const local=hits.filter(p=>membership(f,p.id))
+ return local.length?local:hits
+}
+// Só preencher filiações vazias. Alterações manuais têm precedência.
+// Testar as propostas em conjunto evita escolher um lado de um ciclo.
+function identifyParents(v){
+ const byId=new Map(v.people.map(p=>[p.id,p])),proposals=new Map(),unclear=new Set()
+ for(const f of v.families)for(const m of f.members){
+  const p=byId.get(m.id)
+  if(p.parents.length||p.manualParents)continue
+  const {child,key}=relation(m.role)
+  if(!child||!key)continue
+  const hits=parentMatches(v,f,key)
+  if(hits.length!==1){unclear.add(p.id);continue}
+  const parent=hits[0]
+  if(parent===p||parent.id===p.partner||parent.partner===p.id||
+     (proposals.has(p.id)&&proposals.get(p.id)!==parent.id))unclear.add(p.id)
+  else proposals.set(p.id,parent.id)
+ }
+ for(const id of unclear)proposals.delete(id)
+ if(!proposals.size)return v
+ function cyclic(child,parent){
+  const pending=[parent],seen=new Set()
+  while(pending.length){
+   const id=pending.pop()
+   if(id===child)return true
+   if(seen.has(id))continue
+   seen.add(id)
+   if(proposals.has(id))pending.push(proposals.get(id))
+   else pending.push(...byId.get(id).parents)
+  }
+  return false
+ }
+ const people=v.people.map(p=>{
+  const parent=proposals.get(p.id)
+  if(!parent||cyclic(p.id,parent))return p
+  return {...p,parents:[parent],identifiedParent:parent}
+ })
+ return {...v,people}
+}
+function parseFamily(raw,joinNames=true){
 let section='',title='',people=[],warnings=[]
 for(let row of raw.replace(/\\/g,'').split(/\r?\n/)){
  row=row.trim().replace(/^[-*•]\s+/,'')
@@ -305,24 +480,48 @@ for(let row of raw.replace(/\\/g,'').split(/\r?\n/)){
  }
 }
 if(!people.length)throw Error('Cole a lista da família para começar.')
+// A mesma pessoa pode ocupar várias linhas da lista, por exemplo em Pais e Matriarca.
+const repeated=repeatNames(people)
+const groupedNames=[]
+for(const group of repeated){
+ const key=normalizeName(group[0].name)
+ const ids=new Set(group.map(p=>p.id))
+ const partners=new Set(group.map(p=>p.partner).filter(Boolean))
+ if(!joinNames||!key.includes(' ')||partners.size>1||[...partners].some(id=>ids.has(id))){
+  for(const p of group)p.separateName=key
+  continue
+ }
+ const first=group[0]
+ first.role=combineRoles(...group.map(p=>p.role))
+ first.status=joinStatus(group.map(p=>p.status))
+ first.partner=[...partners][0]
+ first.level=Math.min(...group.map(p=>p.level))
+ people=people.filter(p=>!ids.has(p.id)||p===first)
+ for(const p of people)if(ids.has(p.partner))p.partner=first.id
+ groupedNames.push(first.name)
+}
+if(groupedNames.length)warnings.push('Papéis reunidos em uma única ficha de '+groupedNames.join(', ')+'.')
 const rank={pai:-1,mae:-1,tio:-1,tia:-1,filho:1,filha:1,sobrinho:1,sobrinha:1,irma:0,irmao:0,prima:0,primo:0,neto:2,neta:2,conjuge:0}
 let refs=new Map()
 for(let p of people){
- let role=normalizeName(p.role)
- if(['patriarca','matriarca'].includes(role))continue
- let [,kind,key]=role.match(/^(\S+)\s+(?:adotiv[oa]\s+)?(?:(?:de|da|do)\s+)?(.+)$/)||[]
+ const parts=p.role.split(/\s*[/;|]\s*/)
+ const hasChild=parts.some(part=>relation(part).child)
+ for(const part of parts){
+ let role=normalizeName(part)
+ if(['patriarca','matriarca'].includes(role)||hasChild&&/^net[oa]\b/.test(role))continue
+ let {kind,key}=relation(role)
  if(!Object.hasOwn(rank,kind)){if(!p.partner)warnings.push(p.name+' — parentesco não reconhecido.');continue}
- let hits=people.filter(q=>normalizeName(q.name)===key)
- if(!hits.length)hits=people.filter(q=>normalizeName(q.name).startsWith(key+' '))
+ let hits=nameMatches(people,key)
  if(kind==='conjuge'&&p.partner)hits=[people.find(q=>q.id===p.partner)]
  if(hits.length!==1){warnings.push(p.name+' — '+p.role+' ('+(hits.length?'nome ambíguo':'nome não encontrado')+').');continue}
  let q=hits[0]
  if(q===p)throw Error('Confira o vínculo de '+p.name+' consigo mesmo.')
- refs.set(p,{q,delta:rank[kind]})
+ if(!refs.has(p)||['filho','filha'].includes(kind))refs.set(p,{q,delta:rank[kind]})
  if(['pai','mae'].includes(kind))q.parents.push(p.id)
  else if(['filho','filha'].includes(kind))p.parents.push(q.id)
  else if(['irmao','irma'].includes(kind))p.sibling=q.id
- else if(kind!=='conjuge')warnings.push(p.name+' — '+p.role+'. Faltam os pais para traçar o ramo.')
+ else if(kind!=='conjuge')warnings.push(p.name+' — '+part+'. Faltam os pais para traçar o ramo.')
+ }
 }
 for(let p of people){
  let seen=new Set(),q=p,delta=0
@@ -340,7 +539,7 @@ while(pending.length){
  if(next.length===pending.length)throw Error('Há um ciclo entre pais e filhos.')
  pending=next
 }
-return {tree:{title:title?'Família '+title:'Minha família',people,source:raw},warnings}
+return {tree:{title:title?'Família '+title:'Minha família',people,source:raw},warnings,hasNames:repeated.length>0}
 }
 function importText(){
 show(`<h2>Importar texto</h2><p>Cole a lista ou abra um arquivo TXT. Use 💍 para casais e indique o parentesco entre parênteses.</p><input type="file" id="txtFile" accept=".txt,text/plain" style="width:100%"><label>Lista da família (texto original, sem edições das fichas)<textarea id="rawTree" rows="10" placeholder="# FAMÍLIA 🌳
@@ -356,8 +555,15 @@ txtFile.onchange=async()=>{if(txtFile.files[0]){rawTree.value=await txtFile.file
 checkTree.onclick=()=>{
  rawTree.oninput()
  try{
- result=parseFamily(rawTree.value)
- reviewTree(result.tree,result.warnings)
+ function check(join){
+  result=parseFamily(rawTree.value,join)
+  reviewTree(result.tree,result.warnings)
+  if(result.hasNames){
+   $('review').insertAdjacentHTML('afterbegin','<label class="nameChoice"><input type="checkbox" id="combineNames" '+(join?'checked':'')+'>Reunir nomes completos repetidos</label>')
+   $('combineNames').onchange=e=>{try{check(e.target.checked)}catch(err){rawTree.oninput();$('review').textContent=err.message}}
+  }
+ }
+ check(true)
  }catch(e){$('review').textContent=e.message}
 }
 }
@@ -365,21 +571,27 @@ function reviewTree(tree,warnings){
  let old=reg.families.find(f=>normalizeName(f.title)===normalizeName(tree.title))
  let choices=''
  for(let i=0;i<tree.people.length;i++){
-  let p=tree.people[i],same=reg.people.filter(q=>normalizeName(q.name)===normalizeName(p.name))
+  let p=tree.people[i],same=model.people.filter(q=>normalizeName(q.name)===normalizeName(p.name))
   if(!same.length)continue
-  choices+='<label>'+esc(p.name)+'<select id="match'+i+'"><option value="">Criar ficha separada</option>'+same.map(q=>'<option value="'+q.id+'" '+(same.length===1?'selected':'')+'>Usar cadastro · '+esc(affiliations(q.id))+'</option>').join('')+'</select></label>'
+  choices+='<label>'+esc(p.name)+'<select id="match'+i+'"><option value="">Criar ficha separada</option>'+same.map(q=>'<option value="'+q.id+'" '+(same.length===1&&!p.separateName?'selected':'')+'>Usar cadastro · '+esc(affiliations(q.id)+(nameGroups.some(g=>g.grouped&&g.ids[0]===q.id)?' · unir fichas repetidas':''))+'</option>').join('')+'</select></label>'
  }
  $('review').innerHTML='<b>'+esc(tree.title)+' · '+tree.people.length+' pessoas</b><p>'+esc(warnings.join('\n'))+'</p><details><summary>Conferir nomes</summary><p>'+tree.people.map(p=>esc(p.name+' — '+dates(p))).join('<br>')+'</p></details><p>'+(old?'Atualiza os membros desta árvore. As pessoas retiradas continuam no cadastro geral.':'Vai criar uma árvore sem excluir as existentes.')+'</p>'+(choices?'<p>Confira nomes repetidos. Reutilizar a ficha mantém seus dados e acrescenta os vínculos importados em todas as famílias.</p>'+choices:'')
  $('applyTree').disabled=false
  $('applyTree').onclick=()=>{
   try{
    const mapping=new Map(tree.people.map((p,i)=>[p.id,$('match'+i)?.value||uid()]))
+   if(tree.people.some((p,i)=>$('match'+i)&&!$('match'+i).value)&&!confirm('Há nomes já cadastrados com a opção “Criar ficha separada”. Criar novos cadastros para esses homônimos?'))return
    if(new Set(mapping.values()).size!==mapping.size)throw Error('Duas linhas apontam para a mesma pessoa. Escolha fichas separadas.')
-   const records=new Map(reg.people.map(p=>[p.id,{...p}]))
+   let base=reg
+   const selected=new Set(mapping.values())
+   const toJoin=nameGroups.filter(g=>g.grouped&&selected.has(g.ids[0]))
+   for(const g of toJoin)base=joinRecords(base,g.ids)
+   const records=new Map(base.people.map(p=>[p.id,{...p}]))
    const f={id:old?.id||uid(),title:tree.title,source:tree.source,members:[]}
    for(let p of tree.people){
     const id=mapping.get(p.id),known=records.get(id)
     const q=known||{id,name:p.name,photo:p.photo,birth:p.birth,death:p.death,place:p.place,notes:p.notes,parents:[]}
+    if(!known&&(p.separateName||reg.people.some(r=>normalizeName(r.name)===normalizeName(p.name))))q.separateName=normalizeName(p.name)
     q.status=p.status||q.status
     q.parents=[...new Set(q.parents.concat(p.parents.map(k=>mapping.get(k))))]
     if(p.partner&&q.partner&&q.partner!==mapping.get(p.partner))throw Error('Cônjuges diferentes para '+p.name+'. Confira a ficha vinculada.')
@@ -387,9 +599,9 @@ function reviewTree(tree,warnings){
     if(p.sibling)q.sibling=mapping.get(p.sibling)
     records.set(id,q);f.members.push({id,role:p.role,level:p.level})
    }
-   const next={version:2,people:[...records.values()],families:old?reg.families.map(x=>x===old?f:x):[...reg.families,f],active:f.id}
+   const next={version:2,people:[...records.values()],families:old?base.families.map(x=>x.id===old.id?f:x):[...base.families,f],active:f.id}
    validate(next)
-   if(confirm((old?'Atualizar ':'Criar ')+f.title+' com '+f.members.length+' pessoas?'))commit(next,()=>page('tree'))
+   if(confirm((old?'Atualizar ':'Criar ')+f.title+' com '+f.members.length+' pessoas?'+(toJoin.length?' Também serão unidas as fichas de '+toJoin.map(g=>g.rows[0].name).join(', ')+'.':'')))commit(next,()=>page('tree'))
   }catch(e){alert(e.message)}
  }
 }
@@ -416,6 +628,13 @@ function familyRosters(v){
  }
  for(const child of v.people){
   const [a,b]=child.parents
+  // Mostrar também o único genitor conhecido, mesmo se for de outra árvore.
+  if(a&&!b)for(const fid of homes.get(child.id)||[]){
+   const members=sets.get(fid)
+   if(!members.has(a))members.set(a,{id:a,automatic:true,external:true,role:'Genitor de '+child.name,via:[]})
+   const m=members.get(a)
+   if(m.automatic&&!m.via.includes(child.id))m.via.push(child.id)
+  }
   if(!a||!b||!homes.has(a)||!homes.has(b))continue
   for(const [from,to] of [[a,b],[b,a]])for(const fid of homes.get(from)){
    const members=sets.get(fid)
@@ -424,12 +643,12 @@ function familyRosters(v){
     members.set(to,{id:to,automatic:true,level:partner.level,role:'Genitor de '+child.name,via:[]})
    }
    const m=members.get(to)
-   if(m.automatic&&!m.via.includes(child.id))m.via.push(child.id)
+   if(m.automatic){m.external=false;if(!m.via.includes(child.id))m.via.push(child.id)}
   }
  }
  return sets
 }
-const included=(f,id)=>rosters.get(f?.id)?.get(id)
+const included=(f,id)=>rosters.get(f?.id)?.get(canonical(id))
 const roster=f=>Array.from(rosters.get(f.id).values())
 function sharedInfo(id){
  return belongs(id).filter(f=>included(f,id).automatic).map(f=>{
@@ -456,7 +675,7 @@ function validate(v){
   for(let k of ['birth','death','status','place','notes','photo','partner','sibling'])require(p[k]==null||typeof p[k]==='string')
   require(!p.photo||/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(p.photo),'Foto inválida.')
   require(Array.isArray(p.parents)&&p.parents.length<=2&&p.parents.every(id=>ids.has(id)),'Confira os genitores de '+p.name+'. Há mais de dois ou falta um cadastro.')
-  require(new Set(p.parents).size===p.parents.length,'Escolha dois genitores diferentes para '+p.name+'.')
+  require(new Set(p.parents).size===p.parents.length,'Não repita o mesmo genitor para '+p.name+'.')
   require(!p.parents.includes(p.id),p.name+' não pode ser genitor de si mesmo.')
   for(let ref of [p.partner,p.sibling])require(!ref||ids.has(ref)&&ref!==p.id,'Vínculo inválido em '+p.name+'.')
   require(!p.birth||!p.death||Number(p.birth)<=Number(p.death),'O falecimento de '+p.name+' vem antes do nascimento.')
@@ -492,13 +711,17 @@ function inspect(v,sets=familyRosters(v)){
   const inside=sets.get(f.id)
   for(let m of f.members){
    const p=lookup.get(m.id)
-   for(let id of p.parents)if(!inside.has(id)){
+   for(let id of p.parents)if(!inside.has(id)||inside.get(id).external){
     const g=lookup.get(id)
-    alerts.push({fid:f.id,child:p.id,parent:id,title:'Genitor fora da árvore',message:g.name+' ('+labels(id)+') é genitor de '+p.name+', mas não participa de '+f.title+'.'})
+    alerts.push({fid:f.id,child:p.id,parent:id,title:inside.get(id)?.external?'Genitor de outra família':'Genitor fora da árvore',message:inside.get(id)?.external?g.name+' aparece na árvore de '+p.name+' por filiação. Você pode incluí-lo diretamente em '+f.title+' ou manter o vínculo como está.':g.name+' ('+labels(id)+') é genitor de '+p.name+', mas não participa de '+f.title+'.'})
    }
    const kind=normalizeName(m.role||'')
-   if(/^filh[oa]\b/.test(kind)&&!p.parents.length)
-     alerts.push({fid:f.id,child:p.id,title:'Filiação sem vínculo',message:p.name+' tem o parentesco “'+m.role+'”, mas nenhum genitor foi vinculado.'})
+   const {child,key}=relation(kind)
+   if(child&&!p.parents.length){
+    const matches=parentMatches(v,f,key)
+    const hint=p.manualParents?'A identificação automática está desativada.':!key?'Indique o nome após o parentesco.':!matches.length?'Não encontrei esse nome no cadastro.':matches.length>1?'Há mais de uma pessoa com esse nome. Use o nome completo.':'Confira os vínculos e as outras famílias para evitar conflitos.'
+    alerts.push({fid:f.id,child:p.id,title:'Filiação sem vínculo',message:p.name+' · '+m.role+'. '+hint+' Você pode escolher apenas um genitor em Editar ficha.'})
+   }
    if(p.partner&&inside.has(p.partner)&&p.parents.includes(p.partner))
     alerts.push({fid:f.id,child:p.id,title:'Papéis incompatíveis',message:lookup.get(p.partner).name+' aparece como cônjuge e genitor de '+p.name+'.'})
   }
@@ -510,26 +733,28 @@ function inspect(v,sets=familyRosters(v)){
  return alerts
 }
 function project(){
- rosters=familyRosters(reg)
- const f=family()||{title:'Famílias Arisianas',members:[]}
+ projectNames()
+ rosters=familyRosters(model)
+ const f=model.families.find(f=>f.id===reg.active)||{title:'Famílias Arisianas',members:[]}
  const members=reg.active?roster(f):[]
  let ids=new Set(members.map(m=>m.id))
  if(screen==='general'){
-  const people=reg.people.map(p=>{
-   const homes=belongs(p.id)
+  const people=model.people.map(p=>{
+   const homes=model.families.filter(f=>included(f,p.id))
    const direct=homes.map(f=>membership(f,p.id)).filter(Boolean)
-   const lead=direct.find(m=>/^(patriarca|matriarca)$/i.test(m.role))
+   const lead=direct.find(m=>isLeader(m.role))
    return {...p,role:lead?.role||direct[0]?.role,level:direct[0]?.level,
     familyNames:homes.map(f=>f.title).join(' · ')||'Sem família'}
   })
   db={title:'Árvore geral de Arísia',people,general:true}
  }else{
   db={...f,people:members.map(m=>{
-   const p=find(m.id)
+   const p=visiblePerson(m.id)
    return {...p,automatic:m.automatic,role:m.role,level:m.level,parents:p.parents.filter(id=>ids.has(id))}
   })}
  }
- issues=inspect(reg,rosters)
+ issues=inspect(model,rosters)
+ for(const g of nameGroups)if(!g.separate)issues.push({duplicate:g,title:'Nome repetido',message:g.rows[0].name+' · '+g.rows.length+' fichas. '+(g.grouped?'A árvore exibe um cartão único. Confira se é a mesma pessoa.':g.reason||'Compare os cadastros antes de unir.')})
 }
 // A primeira alteração guarda a versão anterior na mesma transação.
 // Não sobrescrever alterações feitas por outra aba desde a leitura inicial.
@@ -578,7 +803,7 @@ async function start(){
    try{legacy=JSON.parse(localStorage.getItem(legacyKey))}catch{}
    saved=legacy||initial?fromSingle(legacy||initial):{version:2,active:null,people:[],families:[]}
   }
-  validate(saved);reg=saved
+  validate(saved);reg=identifyParents(saved)
   if(!family())screen='families'
   project();render()
  }catch(e){show('<h2>Erro ao abrir o cadastro</h2><p>'+esc(e.message)+'</p><button onclick="upload.click()">Restaurar backup</button>')}
@@ -588,6 +813,7 @@ async function commit(next,after){
  busy=true
  try{
   validate(next)
+  next=identifyParents(next)
   if(storeDB)await transaction(next)
   else{
    const key=storageKey+'-before-shared-parents'
@@ -608,7 +834,7 @@ function avatar(p){
 if(p.photo)return `<image width="60" height="60" x="0" y="0" href="${esc(p.photo)}" preserveAspectRatio="xMidYMid slice"/>`
 let n=0
 for(let c of p.name)n=(Math.imul(n,31)+c.codePointAt(0))>>>0
-let high=/^(Patriarca|Matriarca)$/i.test(p.role)
+let high=isLeader(p.role)
 let silver=p.status?.includes('☠')||p.death
 let hair=high?'673829':silver?'c5cadb':['51372f','874623','cf762f','353343','b99952','463456','723243','8b4633','505585','303249','86496f','497574'][n%12]
 let skin=['f3ad7a','d89265','b9734e','ffd0a1','e5a172'][high?0:(n>>5&15)%5]
@@ -676,7 +902,7 @@ function layoutCards(people){
  halfH=cardHeight/2;stepY=cardHeight+78
 }
 function plate(p){
- const lead=/^(patriarca|matriarca)$/i.test(p.role),missing=p.status?.includes('❓'),dead=p.status?.includes('☠')||p.death
+ const lead=isLeader(p.role),missing=p.status?.includes('❓'),dead=p.status?.includes('☠')||p.death
  const flagged=issues.some(a=>a.child===p.id&&(db.general||!a.fid||a.fid===reg.active))
  const edge=lead?'#ffcf61':p.automatic?'#76d9ed':'#929abb',base=lead?'#38272b':'#191e35'
  const {names,roles,height}=cardText.get(p.id)
@@ -699,7 +925,7 @@ function plate(p){
  ${lead?'<g transform="translate(28 -6) scale(1.15)">'+crown+'</g>':''}`
 }
 let z=1,x=0,y=0,W,H,drag,moved
-const find=id=>reg.people.find(p=>p.id===id),dates=p=>[p.role?.replace(/^(filh[oa]|pai|mãe|irmã[o]?|ti[oa]|sobrinh[oa]|prim[oa]|net[oa])( adotiv[oa])? (?!de |do |da )/i,(_,r,a)=>r+(a?.toLowerCase()||'')+' de '),p.status,[p.birth,p.death].filter(Boolean).join(' – ')].filter(Boolean).join(' '),card=p=>face(p)+'<div><b>'+esc(p.name)+'</b><small>'+esc(dates(p)||'Ver ficha')+'</small></div>'
+const find=id=>reg.people.find(p=>p.id===id),dates=p=>[p.role?.replace(/(?<=^|\/ )(filh[oa]|pai|mãe|irmã[o]?|ti[oa]|sobrinh[oa]|prim[oa]|net[oa])( adotiv[oa])? (?!de |do |da )/gi,(_,r,a)=>r+(a?.toLowerCase()||'')+' de '),p.status,[p.birth,p.death].filter(Boolean).join(' – ')].filter(Boolean).join(' '),card=p=>face(p)+'<div><b>'+esc(p.name)+'</b><small>'+esc(dates(p)||'Ver ficha')+'</small></div>'
 // Manter as árvores desconectadas em colunas próprias na visão geral.
 // Só os dados de parentesco conectam famílias, nunca a semelhança de nomes.
 function groupLayout(people){
@@ -712,7 +938,7 @@ function groupLayout(people){
   if(group.has(a)&&group.has(b))group.set(root(a),root(b))
  }
  if(db.general){
-  for(const f of reg.families)for(const m of f.members)link(m.id,f.members[0].id)
+  for(const f of model.families)for(const m of f.members)link(m.id,f.members[0].id)
   for(const p of people)for(const id of [...p.parents,p.partner,p.sibling])link(p.id,id)
  }else for(const p of people)link(p.id,people[0].id)
  const clusters=new Map()
@@ -749,10 +975,17 @@ function drawRows(people,pos){
     let mate=peers.get(p.partner)
     if(mate&&!done.has(mate.id)){
      let pair=[p,mate]
-     if(/^(patriarca|matriarca)$/i.test(mate.role))pair.reverse()
+     if(isLeader(mate.role))pair.reverse()
      pairs.push(...pair);done.add(mate.id)
     }else others.push(p)
     done.add(p.id)
+   }
+   // Centralizar o ramo ligado aos pais quando os demais cartões são colaterais.
+   const linked=r.filter(p=>p.parents.length)
+   if(!pairs.length&&linked.length===1&&r.length>2){
+    const anchor=linked[0]
+    others.splice(others.indexOf(anchor),1)
+    others.splice(Math.floor(r.length/2),0,anchor)
    }
    others.splice(Math.ceil(others.length/2),0,...pairs)
    let offset=0
@@ -794,7 +1027,7 @@ function join(u,v){
 let mid=Math.round(top-42+(u-W/2)/W*24)
 line(`M${u} ${v}V${mid}H${cx}V${top+halfH}`)
 }
-if(a.length===2&&find(p.parents[0]).partner===p.parents[1]&&a[0].top===a[1].top&&a[1].cx-a[0].cx===pitch){
+if(a.length===2&&visiblePerson(p.parents[0]).partner===p.parents[1]&&a[0].top===a[1].top&&a[1].cx-a[0].cx===pitch){
 let u=a[0].cx+pitch/2,v=a[0].top+halfH
 couple(u,v);join(u,v)
 }else a.forEach(q=>join(q.cx,q.top+halfH))
@@ -831,7 +1064,7 @@ function transform(){
 function moveByColumn(direction){x+=direction*pitch*z;transform()}
 function fit(initial=false){
  let w=viewport.clientWidth,h=viewport.clientHeight
- let focus=db.people.find(p=>/^(patriarca|matriarca)$/i.test(p.role))
+ let focus=db.people.find(p=>isLeader(p.role))
  let mid=W/2
  if(focus&&initial)mid=positions.get(focus.id).cx
  z=Math.min(1.15,(w-34)/W,(h-32)/H)
@@ -893,8 +1126,8 @@ function page(name){
   transform();return
  }
  let data={
-  families:['Famílias arisianas',reg.families.length+(reg.families.length===1?' família · ':' famílias · ')+reg.people.length+(reg.people.length===1?' pessoa':' pessoas')],
-  people:['Pessoas',reg.people.length+(reg.people.length===1?' cadastro · ':' cadastros · ')+reg.people.filter(p=>!belongs(p.id).length).length+' sem família'],
+  families:['Famílias arisianas',reg.families.length+(reg.families.length===1?' família · ':' famílias · ')+model.people.length+(model.people.length===1?' pessoa':' pessoas')],
+  people:['Pessoas',model.people.length+(model.people.length===1?' cadastro · ':' cadastros · ')+model.people.filter(p=>!belongs(p.id).length).length+' sem família'],
   alerts:['Incompatibilidades',issues.length?issues.length+' '+(issues.length===1?'aviso para revisar':'avisos para revisar'):'Nenhuma pendência']
  }[screen]
  $('title').textContent=data[0];stats.textContent=data[1]
@@ -932,7 +1165,7 @@ function familiesPage(){
   const members=roster(f),n=issues.filter(a=>a.fid===f.id).length
   const tile=document.createElement('section');tile.className='familyTile'
   tile.innerHTML=`<div class="familyTitle">${crest(f)}<div><h2>${esc(f.title)}</h2><small>${members.length} ${members.length===1?'pessoa':'pessoas'}${n?' · '+n+(n===1?' aviso':' avisos'):''}</small></div></div>
-   <div class="stack">${members.slice(0,5).map(m=>face(find(m.id))).join('')||'<small>Inclua pessoas do cadastro para começar.</small>'}${members.length>5?'<small>+'+(members.length-5)+'</small>':''}</div>
+   <div class="stack">${members.slice(0,5).map(m=>face(visiblePerson(m.id))).join('')||'<small>Inclua pessoas do cadastro para começar.</small>'}${members.length>5?'<small>+'+(members.length-5)+'</small>':''}</div>
    <div class="row"><button class="primary">Abrir árvore</button><button aria-label="Gerenciar ${esc(f.title)}">Gerenciar</button></div>`
   tile.querySelector('button').onclick=()=>openTree(f.id)
   tile.querySelectorAll('button')[1].onclick=()=>fresh(f)
@@ -957,12 +1190,16 @@ function fresh(f){
   commit({...reg,families,active:f.id===reg.active?families[0]?.id||null:reg.active},()=>page('families'))
  }
 }
-const sortedPeople=()=>reg.people.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))
+const sortedPeople=()=>model.people.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))
 function personLabel(p){return face(p)+'<div><b>'+esc(p.name)+'</b><small>'+esc(affiliations(p.id))+'</small></div>'}
 function familyList(){scope=db.general?'':reg.active;term='';page('people')}
 function peoplePage(){
  if(scope&&!['all','none'].includes(scope)&&!family(scope))scope=''
  $('panel').innerHTML=`<div class="actions"><input type="search" id="localSearch" aria-label="Filtrar pessoas" placeholder="Filtrar pessoas..." value="${esc(term)}"><select aria-label="Filtrar por família" id="scope"><option value="">Todas as pessoas</option><option value="none">Sem família</option>${reg.families.map(f=>`<option value="${f.id}">${esc(f.title)}</option>`).join('')}</select><button class="primary" onclick="edit()">＋ Cadastrar</button></div><div id="cards" class="grid"></div>`
+ if(nameGroups.length){
+  const b=document.createElement('button');b.textContent='Nomes repetidos ('+nameGroups.length+')';b.id='namesList';b.onclick=listNames
+  $('panel').querySelector('.actions').append(b)
+ }
  $('scope').value=scope
  $('scope').onchange=e=>{scope=e.target.value;draw()}
  $('localSearch').oninput=e=>{term=e.target.value;draw()}
@@ -984,7 +1221,8 @@ function alertsPage(){
  for(let a of issues){
   let el=document.createElement('section')
   el.innerHTML=`<small>${esc(a.fid?family(a.fid).title:'Cadastro geral')}</small><h2>${esc(a.title)}</h2><p>${esc(a.message)}</p><div class="row"><button>Revisar ficha</button>${a.parent?'<button class="primary">Incluir genitor na árvore</button>':''}</div>`
-  el.querySelector('button').onclick=()=>edit(find(a.child),undefined,a.fid)
+  el.querySelector('button').onclick=()=>a.duplicate?nameReview(a.duplicate):edit(find(a.child),undefined,a.fid)
+  if(a.duplicate)el.querySelector('button').textContent='Comparar fichas'
   if(a.parent)el.querySelectorAll('button')[1].onclick=()=>include(a.fid,[a.parent],false)
   $('alerts').append(el)
  }
@@ -1024,10 +1262,10 @@ function picker(){
  $('addSelected').onclick=()=>include(f.id,ids)
 }
 function focusOn(p){
- if(!positions.has(p.id))return;page(db.general?"general":"tree");let pt=positions.get(p.id);z=1;x=viewport.clientWidth/2-pt.cx;y=viewport.clientHeight/2-pt.top-halfH;transform()
+ p=visiblePerson(p.id);if(!p||!positions.has(p.id))return;page(db.general?"general":"tree");let pt=positions.get(p.id);z=1;x=viewport.clientWidth/2-pt.cx;y=viewport.clientHeight/2-pt.top-halfH;transform()
 }
 function help(){
- show(`<h2>Legenda da árvore</h2><p>♥  Casal\n♛  Patriarca ou matriarca\n⚠  Vínculo a revisar em Avisos\n☠  Falecimento\n❓  Situação desconhecida</p><p>Linhas claras contínuas ligam pais e filhos. As azuis tracejadas ligam irmãos. A borda azul-clara indica participação por filiação. Quando uma pessoa tem dois genitores vinculados e cada um pertence a uma família, ambos aparecem nas árvores um do outro. A aba Geral mostra todas as pessoas uma única vez.</p><p>Arraste a árvore ou use as setas para navegar. Use a roda do mouse ou dois dedos para ajustar o zoom. O botão de enquadramento mostra toda a família.</p><button class="primary" onclick="modal.close()">Entendi</button>`)
+ show(`<h2>Legenda da árvore</h2><p>♥  Casal\n♛  Patriarca ou matriarca\n⚠  Vínculo a revisar em Avisos\n☠  Falecimento\n❓  Situação desconhecida</p><p>Linhas claras contínuas ligam pais e filhos. As azuis tracejadas ligam irmãos. A borda azul-clara indica participação por filiação. Um único genitor já aparece ligado ao filho. Quando uma pessoa tem dois genitores vinculados e cada um pertence a uma família, ambos aparecem nas árvores um do outro. A aba Geral mostra todas as pessoas uma única vez.</p><p>Arraste a árvore ou use as setas para navegar. Use a roda do mouse ou dois dedos para ajustar o zoom. O botão de enquadramento mostra toda a família.</p><button class="primary" onclick="modal.close()">Entendi</button>`)
 }
 function show(html){modal.scrollTop=0;modal.innerHTML='<button class="icon" style="float:right;font-size:22px" aria-label="Fechar" onclick="modal.close()">×</button>'+html;modal.showModal()}
 const camera='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4l2-3h6l2 3h4v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>'
@@ -1079,16 +1317,28 @@ function photoDialog(p){
 }
 
 function detail(p){
-p=find(p.id)
+p=visiblePerson(p.id)
 const context=included(family(),p.id)??included(belongs(p.id)[0],p.id)
 const display={...p,role:context?.role}
-let groups=[['Cônjuge',[find(p.partner)].filter(Boolean)],['Pais',p.parents.map(find)],['Irmãos',reg.people.filter(q=>q!==p&&(q.sibling===p.id||p.sibling===q.id||p.sibling&&q.sibling===p.sibling||q.parents.some(id=>p.parents.includes(id))))],['Filhos',reg.people.filter(q=>q.parents.includes(p.id))]]
+let groups=[['Cônjuge',[visiblePerson(p.partner)].filter(Boolean)],['Pais',p.parents.map(visiblePerson)],['Irmãos',model.people.filter(q=>q!==p&&(q.sibling===p.id||p.sibling===q.id||p.sibling&&q.sibling===p.sibling||q.parents.some(id=>p.parents.includes(id))))],['Filhos',model.people.filter(q=>q.parents.includes(p.id))]]
 show(`<div class="profile"><button class="photo-face" id="portraitButton" aria-label="Editar foto de perfil">${face(p)}</button><div><h2>${esc(p.name)}</h2><p>${esc(dates(display))}</p><button id="editPhoto" class="photo-action">${camera} ${p.photo?'Alterar foto':'Adicionar foto'}</button></div></div>${p.place?'<p>'+esc(p.place)+'</p>':''}${p.notes?'<p>'+esc(p.notes)+'</p>':''}<div id="dialogLinks"><small>Famílias</small></div><div id="notices"></div><div id="relations"></div><div class="row"><button id="change">Editar ficha</button><button class="primary" id="child">Adicionar filho(a)</button></div><button class="icon" id="locate" style="margin-top:14px;color:var(--gold)">Ver na árvore →</button>`)
 for(let [title,relatives] of groups)if(relatives.length){
  let t=document.createElement('b');t.textContent=title;relations.append(t)
  for(let q of relatives){let btn=document.createElement('button');btn.innerHTML=face(q)+esc(q.name);btn.onclick=()=>detail(q);relations.append(btn)}
 }
 portraitButton.onclick=editPhoto.onclick=()=>photoDialog(p)
+const duplicates=nameGroups.find(g=>g.ids.includes(p.id))
+if(duplicates){
+ let review=document.createElement('button')
+ review.className='primary';review.id='compareNames'
+ review.textContent='Comparar '+duplicates.rows.length+' fichas com este nome'
+ review.onclick=()=>nameReview(duplicates)
+ $('notices').append(review)
+ if(duplicates.grouped){
+  change.onclick=review.onclick;portraitButton.onclick=editPhoto.onclick=review.onclick
+  editPhoto.textContent='Revisar fichas'
+ }
+}
 let links=$('dialogLinks')
 for(let f of belongs(p.id)){
  let b=document.createElement('button');b.classList.toggle('auto',!!included(f,p.id).automatic);b.textContent=f.title+(included(f,p.id).automatic?' · por filiação':'')+' →';b.onclick=()=>openTree(f.id,p.id);links.append(b)
@@ -1096,19 +1346,33 @@ for(let f of belongs(p.id)){
 let go=document.createElement('button');go.textContent='Ver em Arísia →';go.onclick=()=>{page('general');focusOn(p)};links.append(go)
 let manage=document.createElement('button')
 manage.textContent=belongs(p.id).length?'Editar famílias':'＋ Vincular a uma família'
-manage.onclick=()=>manageMembership(p);links.append(manage)
+manage.onclick=()=>duplicates?.grouped?nameReview(duplicates):manageMembership(find(p.id));links.append(manage)
 for(let a of issues.filter(a=>a.child===p.id)){
  let el=document.createElement('p');el.className='notice';el.textContent=a.message;$('notices').append(el)
 }
-change.onclick=()=>edit(p);child.onclick=()=>edit(undefined,[p.id],membership(family(),p.id)?reg.active:belongs(p.id)[0]?.id)
+change.onclick=()=>duplicates?.grouped?nameReview(duplicates):edit(find(p.id));child.onclick=()=>edit(undefined,[p.id],membership(family(),p.id)?reg.active:belongs(p.id)[0]?.id)
 locate.hidden=db.general||!positions.has(p.id)
 locate.onclick=()=>{modal.close();focusOn(p)}
+}
+// Uma edição de foto, nota ou outro parentesco não deve substituir um ID já identificado.
+function parentRoleChanged(id,families){
+ const key=m=>{
+  const r=relation(m?.role)
+  return r.child?r.key:''
+ }
+ return families.some(f=>key(membership(f,id))!==key(membership(family(f.id),id)))
 }
 function manageMembership(p){
  if(!reg.families.length)return fresh()
  show(`<h2>Famílias de ${esc(p.name)}</h2><p>Marque as participações diretas. As participações por filiação são calculadas pelo sistema.</p><form id="linksForm">${checks(p)}<p class="notice" id="live" hidden></p><button class="primary">Salvar participação</button></form>`)
  let form=$('linksForm');$('live').insertAdjacentHTML('beforebegin','<div class="automatic" id="autoMessage"></div>')
- const next=()=>({...reg,families:assign(p.id,new FormData(form))})
+ const next=()=>{
+  const families=assign(p.id,new FormData(form))
+  const changed=parentRoleChanged(p.id,families)
+  const people=changed&&p.identifiedParent&&p.parents.length===1&&p.parents[0]===p.identifiedParent?
+   reg.people.map(q=>q===p?{...p,parents:[],identifiedParent:undefined}:q):reg.people
+  return {...reg,families,people}
+ }
  form.oninput=()=>preview(next(),p.id)
  form.onsubmit=e=>{e.preventDefault();commit(next(),()=>detail(find(p.id)))}
  form.oninput()
@@ -1116,8 +1380,8 @@ function manageMembership(p){
 function checks(p,defaultID){
  return '<fieldset><legend>Famílias</legend>'+reg.families.map(f=>{
   let m=membership(f,p.id),on=m||defaultID===f.id
-  return `<div class="link"><label><input type="checkbox" name="family" value="${f.id}" ${on?'checked':''}>${esc(f.title)}</label><input name="role_${f.id}" aria-label="Parentesco em ${esc(f.title)}" placeholder="Parentesco exibido (opcional)" maxlength="80" value="${esc(m?.role)}"></div>`
- }).join('')+'<small>Quando os dois genitores têm famílias cadastradas, cada um também aparece nas famílias do outro. Marque uma família para manter a participação direta.</small></fieldset>'
+  return `<div class="link"><label><input type="checkbox" name="family" value="${f.id}" ${on?'checked':''}>${esc(f.title)}</label><input name="role_${f.id}" aria-label="Parentesco em ${esc(f.title)}" placeholder="Ex. Filho de Pedro / Neto de João" maxlength="80" value="${esc(m?.role)}"></div>`
+ }).join('')+'<small>Para identificar um genitor, escreva “Filho de Pedro” ou “Filha adotiva de Ana”. Use o nome completo se houver homônimos.</small></fieldset>'
 }
 function assign(id,data){
  let selected=data.getAll('family')
@@ -1130,14 +1394,18 @@ function assign(id,data){
 }
 function preview(next,id){
  const affected=a=>a.child===id||a.parent===id
+ next=identifyParents(next)
  let sets=familyRosters(next)
  let msgs=inspect(next,sets).filter(affected).map(a=>a.message)
  let shared=[]
  for(const f of next.families)for(const m of sets.get(f.id).values())if(m.automatic&&(m.id===id||m.via.includes(id))){
   shared.push((m.id===id?'Esta pessoa':find(m.id)?.name||'Genitor')+' também aparece em '+f.title+'.')
  }
- $('autoMessage').textContent=shared.length?'Por filiação: '+shared.join(' '):''
  let q=next.people.find(p=>p.id===id)
+ const auto=$('autoParent')
+ if(auto?.checked)for(const [i,select] of [...$('entry').querySelectorAll('select[name=parent]')].entries())select.value=q.parents[i]||''
+ if(q.identifiedParent&&q.parents.includes(q.identifiedParent))shared.unshift('Genitor identificado pelo parentesco: '+find(q.identifiedParent).name+'.')
+ $('autoMessage').textContent=shared.join(' ')
  if(q.name&&reg.people.some(p=>p.id!==id&&normalizeName(p.name)===normalizeName(q.name)))msgs.push('Já existe uma pessoa com este nome. Confira se é a mesma antes de cadastrar outra ficha.')
  $('live').hidden=!msgs.length;$('live').textContent=msgs.join('\n')
 }
@@ -1149,16 +1417,21 @@ function edit(p={id:uid(),parents:[]},parents=p.parents,defaultID){
   for(let q of reg.people)if(q.parents.some(id=>blocked.has(id)))blocked.add(q.id)
   if(size===blocked.size)break
  }
- const options=(selected,except)=>sortedPeople().filter(q=>!except.has(q.id)).map(q=>`<option value="${q.id}" ${q.id===selected?'selected':''}>${esc(q.name)} · ${esc(affiliations(q.id))}</option>`).join('')
+ // O formulário edita as fichas originais, inclusive IDs ocultos pelo agrupamento.
+ const options=(selected,except)=>reg.people.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).filter(q=>!except.has(q.id)).map(q=>{
+  const roles=nameGroups.some(g=>g.ids.includes(q.id))?reg.families.map(f=>membership(f,q.id)?.role).filter(Boolean).join(' · '):''
+  return `<option value="${q.id}" ${q.id===selected?'selected':''}>${esc([q.name,affiliations(q.id),roles].filter(Boolean).join(' · '))}</option>`
+ }).join('')
  const field=(k,t,extra='')=>`<label>${t}<input name="${k}" value="${esc(p[k])}" ${extra}></label>`
  const link=(k,label,selected,except)=>`<label>${label}<select name="${k}"><option value="">Não informado</option>${options(selected,except)}</select></label>`
  show(`<h2>${p.name?'Editar ficha':'Nova pessoa'}</h2><form id="entry">
  ${field('name','Nome completo','required maxlength="100"')}
  ${checks(p,!p.name?defaultID:null)}
  <fieldset><legend>Filiação no cadastro geral</legend>
+ <label class="auto-select"><input type="checkbox" id="autoParent" ${!p.manualParents&&(!parents.length||parents[0]===p.identifiedParent&&parents.length===1)?'checked':''}>Identificar pelo parentesco</label>
  ${link('parent','Genitor(a) 1',parents[0],blocked)}
- ${link('parent','Genitor(a) 2',parents[1],blocked)}
- <small>Os genitores podem pertencer a outras famílias. A filiação vale para todas as árvores.</small></fieldset>
+ ${link('parent','Genitor(a) 2 (opcional)',parents[1],blocked)}
+ <small>Basta um genitor para traçar a ligação. Escolher manualmente desativa a identificação automática desta ficha.</small></fieldset>
  <div class="automatic" id="autoMessage"></div><div id="live" class="notice" hidden></div>
  ${link('partner','Cônjuge',p.partner,new Set([p.id]))}
  ${link('sibling','Referência de irmãos',p.sibling,new Set([p.id]))}
@@ -1175,6 +1448,16 @@ function edit(p={id:uid(),parents:[]},parents=p.parents,defaultID){
  const form=$('entry')
  function candidate(){
   let d=new FormData(form),q={...p,parents:d.getAll('parent').filter(Boolean)}
+  delete q.identifiedParent
+  const families=assign(q.id,d)
+  if($('autoParent').checked){
+   q.parents=[]
+   delete q.manualParents
+   if(p.identifiedParent&&p.parents.length===1&&p.parents[0]===p.identifiedParent&&!parentRoleChanged(p.id,families)){
+    q.parents=p.parents
+    q.identifiedParent=p.identifiedParent
+   }
+  }else q.manualParents=true
   for(let k of ['name','status','birth','death','place','notes','partner','sibling'])q[k]=d.get(k).trim()
   let people=reg.people.filter(a=>a.id!==p.id).map(a=>{
    if(a.id===q.partner)return {...a,partner:q.id}
@@ -1182,9 +1465,12 @@ function edit(p={id:uid(),parents:[]},parents=p.parents,defaultID){
    return a
   })
   people.push(q)
-  return {...reg,people,families:assign(q.id,d)}
+  return {...reg,people,families}
  }
- form.oninput=()=>preview(candidate(),p.id)
+ form.oninput=e=>{
+  if(e?.target.name==='parent')$('autoParent').checked=false
+  preview(candidate(),p.id)
+ }
  form.oninput()
  form.onsubmit=async e=>{
   e.preventDefault()
@@ -1197,6 +1483,18 @@ function edit(p={id:uid(),parents:[]},parents=p.parents,defaultID){
    let im=await createImageBitmap(file),c=document.createElement('canvas'),s=Math.min(im.width,im.height)
    c.width=c.height=320;c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,320,320);q.photo=c.toDataURL('image/jpeg',.86);im.close()
   }catch{return alert('Não foi possível abrir essa foto.')}
+  const same=reg.people.filter(a=>a.id!==q.id&&normalizeName(a.name)===normalizeName(q.name))
+  if(same.length&&(!p.name||normalizeName(p.name)!==normalizeName(q.name))){
+   let combined,reason
+   if(same.length===1){
+    try{combined=joinRecords(next,[same[0].id,q.id])}catch(e){reason=e.message}
+   }
+   if(combined&&confirm('Já existe uma ficha de '+same[0].name+' ('+affiliations(same[0].id)+'). Usar a mesma ficha e reunir os vínculos?')){
+    return commit(combined,()=>detail(find(same[0].id)))
+   }
+   if(!confirm((reason||'Já há uma ficha com esse nome.')+' Salvar como pessoa diferente?'))return
+   q.separateName=normalizeName(q.name)
+  }
   commit(next,()=>{if(list.hidden&&positions.has(q.id))focusOn(q);detail(find(q.id))})
  }
 }
