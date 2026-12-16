@@ -8,6 +8,10 @@ Quando ainda não há cadastros, a aba **Árvore** mostra uma família fictícia
 
 A coroa dourada identifica patriarcas e matriarcas. Clique em um retrato e use **Adicionar foto** para trocar o avatar em blocos por uma imagem sua. O recorte redondo aparece tanto no site quanto no PNG. Na árvore individual, o pontilhado lilás entre gerações vizinhas mostra parentescos como tio e sobrinho quando o texto identifica o parente. A linha verde contínua indica filiação.
 
+### Como ler os ramos
+
+Os filhos com o mesmo conjunto de genitores ficam no mesmo ramo. A linha que sai de uma pessoa indica que ela é o único genitor vinculado nessa árvore. Se os dois genitores são um casal declarado, a linha dos filhos de ambos sai do coração. Estar casado não acrescenta o cônjuge à filiação. Passe o mouse sobre um retrato para destacar as linhas de filiação dele. O desenho usa os mesmos vínculos na tela e na exportação.
+
 ## Fotos de skins
 
 Abra a ficha de uma pessoa e selecione **Adicionar foto** ou **Alterar foto**. Escolha uma imagem de corpo inteiro, de frente, com fundo verde liso e espaço acima da cabeça. O editor identifica o verde nas bordas e procura a transição entre a cabeça e os ombros. Confira o rosto sobre fundo branco antes de clicar em **Salvar foto**.

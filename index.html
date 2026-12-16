@@ -1028,7 +1028,7 @@ const crown='<path fill="#ffd24e" stroke="#56301a" stroke-width="2" d="M0 1L7 6 
 const skull='<path d="M3 0H15V3H18V13H15V18H3V13H0V3H3Z" fill="#dadce4" stroke="#232234" stroke-width="2"/><path fill="#353148" d="M3 5H7V10H3ZM11 5H15V10H11ZM8 11H10V14H8ZM6 15H8V18H6ZM10 15H12V18H10Z"/>'
 const heart='<g stroke="none" shape-rendering="crispEdges"><path stroke="#48182a" stroke-width="2" fill="#f53a47" d="M-13 -8h4v-4h6v4h6v-4h6v4h4v9H9v4H5v4H2v4h-4V9h-3V5h-4V1h-4Z"/><path fill="#bd1d38" d="M9 -6h3v6H8v4H4v4H1v3h-2V6h3V2h4v-4h3Z"/><path fill="#ffccbc" d="M-9 -7h6v3h-3v3h-3Z"/></g>'
 const cardWidth=226,pitch=cardWidth+48
-const portraitY=55,rowGap=62
+const portraitY=55,rowGap=78
 let cardHeight=155,cardText=new Map()
 function wrapCard(text,size,weight){
  measurer.font=weight+' '+size+'px Arial, Helvetica, sans-serif'
@@ -1122,6 +1122,155 @@ function arisiaLinks(people,families=model.families){
  return links
 }
 const branchColors=['#35743d','#126180','#a44119','#85398c','#92610b','#0e7364','#a02e48','#454d9b']
+// Cada conjunto de genitores tem seu próprio ramo, mesmo se houver um casal
+// e apenas parte dos filhos estiver vinculada às duas pessoas.
+const parentKey=p=>JSON.stringify([...p.parents].sort())
+function alignBranches(rows,pos,cell=pitch,columns=0){
+ const children=new Map()
+ for(const p of rows.flat())for(const id of p.parents){
+  if(!children.has(id))children.set(id,[])
+  children.get(id).push(p)
+ }
+ for(let j=rows.length-1;j>=0;j--){
+  const row=[...rows[j]].sort((a,b)=>pos.get(a.id).cx-pos.get(b.id).cx)
+  const units=[]
+  let cursor=0
+  for(let i=0;i<row.length;i++){
+   const p=row[i],unit=[p]
+   if(row[i+1]&&(row[i+1].id===p.partner||row[i+1].partner===p.id))unit.push(row[++i])
+   const prev=units.at(-1)?.people.at(-1)
+   if(!columns&&prev?.parents.length&&p.parents.length&&parentKey(prev)!==parentKey(p))cursor+=54
+   const targets=[]
+   for(const [k,parent] of unit.entries()){
+    for(const child of children.get(parent.id)||[]){
+     const joint=unit.length===2&&child.parents.includes(unit[1-k].id)
+     if(joint&&k)continue
+     targets.push(pos.get(child.id).cx-(joint ? .5 : k)*cell)
+    }
+   }
+   const goal=targets.length?(Math.min(...targets)+Math.max(...targets))/2:null
+   units.push({people:unit,cursor,goal})
+   cursor+=cell*unit.length
+  }
+  // Projeta os centros desejados sem trocar a ordem nem sobrepor retratos.
+  // Um casal se desloca junto. Vizinhos sem filhos acompanham o ramo próximo.
+  const blocks=[]
+  for(const [index,u] of units.entries()){
+   if(u.goal===null)continue
+   blocks.push({first:index,last:index,sum:u.goal-u.cursor,count:1})
+   while(blocks.length>1){
+    const a=blocks.at(-2),b=blocks.at(-1)
+    if(a.sum/a.count<=b.sum/b.count)break
+    a.last=b.last;a.sum+=b.sum;a.count+=b.count;blocks.pop()
+   }
+  }
+  let shift=blocks.length?blocks[0].sum/blocks[0].count:pos.get(row[0].id).cx
+  let k=0
+  for(const [index,u] of units.entries()){
+   const b=blocks[k]
+   if(b&&index===b.first){shift=b.sum/b.count;k++}
+   else if(b&&k&&index>blocks[k-1].last){
+    const a=blocks[k-1],t=(index-a.last)/(b.first-a.last)
+    shift=(1-t)*a.sum/a.count+t*b.sum/b.count
+   }
+   // A visão geral reserva os espaços entre colunas para as linhas de participação.
+   const col=Math.min(columns-row.length,Math.max(0,Math.round(shift/cell-.5)))
+   const start=columns?(col+.5)*cell:shift
+   u.people.forEach((p,i)=>{pos.get(p.id).cx=start+u.cursor+i*cell})
+  }
+ }
+ if(columns)return
+ const xs=rows.flat().map(p=>pos.get(p.id).cx)
+ const left=Math.min(...xs)
+ for(const p of rows.flat())pos.get(p.id).cx+=cardWidth/2-left
+ return Math.max(...xs)-left+cardWidth
+}
+
+// Se duas linhas horizontais se aproximam, use outra altura e abra espaço
+// entre as gerações. O plano é o mesmo para a tela e os dois PNGs.
+function planParents(people,pos,spacing){
+ const byId=new Map(people.map(p=>[p.id,p])),rows=new Map()
+ for(const p of people){
+  const top=pos.get(p.id).top
+  if(!rows.has(top))rows.set(top,[])
+  rows.get(top).push(p)
+ }
+ let extra=0,level=0
+ const groups=[]
+ for(const [top,row] of [...rows].sort((a,b)=>a[0]-b[0])){
+  const sets=new Map()
+  for(const child of row){
+   if(!child.parents.length)continue
+   const key=parentKey(child)
+   if(!sets.has(key)){
+    const parents=child.parents.map(id=>byId.get(id))
+    const [a,b]=parents
+    const u=pos.get(a.id),v=b&&pos.get(b.id)
+    const joint=b&&(a.partner===b.id||b.partner===a.id)&&u.top===v.top&&Math.abs(u.cx-v.cx)===spacing
+    const sources=joint?[{id:a.id,mate:b.id,x:(u.cx+v.cx)/2}]:parents.map(p=>({id:p.id,x:pos.get(p.id).cx}))
+    sets.set(key,{sources,kids:[]})
+   }
+   sets.get(key).kids.push(child.id)
+  }
+  const branches=[...sets.values()]
+  // Se o mesmo genitor fizer parte de mais de um conjunto, separe as saídas.
+  const exits=new Map()
+  for(const group of branches)for(const s of group.sources){
+   if(s.mate)continue
+   if(!exits.has(s.id))exits.set(s.id,[])
+   exits.get(s.id).push(s)
+  }
+  for(const list of exits.values())list.forEach((s,i)=>s.x+=(i-(list.length-1)/2)*Math.min(24,96/list.length))
+  for(const group of branches){
+   const xs=[...group.sources.map(s=>s.x),...group.kids.map(id=>pos.get(id).cx)]
+   group.left=Math.min(...xs);group.right=Math.max(...xs)
+  }
+  branches.sort((a,b)=>a.left-b.left||a.right-b.right)
+  const ends=[]
+  for(const group of branches){
+   const free=ends.findIndex(x=>x+42<=group.left)
+   group.lane=free<0?ends.length:free
+   ends[group.lane]=group.right
+  }
+  const added=Math.max(0,ends.length-1)*22
+  extra+=added
+  for(const p of row)Object.assign(pos.get(p.id),{top:top+extra,level,added})
+  for(const group of branches){
+   for(const s of group.sources)s.offset=s.x-pos.get(s.id).cx
+   group.distance=(spacing===pitch?40:50)+22*group.lane
+   groups.push(group)
+  }
+  level++
+ }
+ return {groups,extra}
+}
+function parentLines(plan,pos,general=false){
+ let svg=''
+ for(const [index,g] of plan.groups.entries()){
+  let halo='',ink=''
+  const color=['#205638','#13615c','#526922'][index%3]
+  for(const s of g.sources)for(const child of g.kids){
+   const u=pos.get(s.id),v=pos.get(child),x=u.cx+s.offset
+   const y=v.top-g.distance
+   let points=[[x,u.top+portraitY]]
+   if(v.level>u.level+1){
+    const channel=u.cx+(u.cx<=v.cx?1:-1)*(cardWidth/2+24)
+    const bend=u.top+cardText.get(s.id).height+14
+    points.push([x,bend],[channel,bend],[channel,y])
+   }else points.push([x,y])
+   points.push([v.cx,y],[v.cx,v.top+portraitY])
+   const attrs='data-kind="parent" data-a="'+s.id+'" data-b="'+child+'"'+(s.mate?' data-mate="'+s.mate+'"':'')
+   halo+='<polyline points="'+points.join(' ')+'" stroke="#fff9df" stroke-width="10"/>'
+   ink+='<path '+attrs+' d="M'+points.join('L')+'" stroke="'+color+'" stroke-width="4"/>'
+   if(general&&s.mate){
+    const mate=pos.get(s.mate)
+    ink+='<path data-kind="parent" data-a="'+s.mate+'" data-b="'+child+'" d="M'+mate.cx+' '+(mate.top+portraitY)+'H'+x+'" stroke="#b33836" stroke-width="3"/>'
+   }
+  }
+  svg+='<g stroke-linejoin="round">'+halo+ink+'</g>'
+ }
+ return svg
+}
 function networkLayout(people,pos){
  const sets=new Map(people.map(p=>[p.id,p.id]))
  function root(id){
@@ -1201,6 +1350,9 @@ function networkLayout(people,pos){
     pos.set(p.id,{cx:(col+.5)*cell,top:header+j*(cardHeight+gap),level:j})
    })
   })
+  if(homes.length<=1)alignBranches(bands,pos,cell,columns)
+  branch.plan=planParents(group,pos,cell)
+  branch.height+=branch.plan.extra
  }
  // Ramos sem qualquer elo permanecem em quadros separados, inclusive pessoas avulsas.
  const area=db.branches.reduce((s,b)=>s+b.width*b.height,0)
@@ -1233,24 +1385,19 @@ function networkSVG(pos){
     members+=`<polyline data-kind="family" data-a="${id}" data-family-id="${f.id}" points="${f.cx},${y+66} ${f.cx},${lane} ${channel},${lane} ${channel},${end} ${q.cx+side*49},${end}" stroke="${f.color}" stroke-dasharray="4 6" stroke-width="2.5" opacity=".85"/>`
    }
   })
+  edges+=parentLines(branch.plan,pos,true)
   branch.links.forEach(({kind,a,b},i)=>{
+   if(kind==='parent')return
    const u=pos.get(a),v=pos.get(b),side=u.cx<=v.cx?1:-1
    const attrs=`data-kind="${kind}" data-a="${a}" data-b="${b}"`
    const channel=u.cx+side*(cardWidth/2+34)
-   const shift=i%5*6
-   if(kind==='parent'){
-    const mid=v.top-48-shift
-    const route=v.level===u.level+1?'':`V${u.top+cardHeight+22}H${channel}`
-    edges+=`<path ${attrs} stroke="#24543a" d="M${u.cx} ${u.top+portraitY}${route}V${mid}H${v.cx}V${v.top+2}"/>`
-    return
-   }
    const couple=kind==='partner',color=couple?'#b33836':kind==='sibling'?'#276189':'#88539c'
    let points,hx,hy
    if(couple&&u.level===v.level&&Math.abs(u.cx-v.cx)===310){
     hx=(u.cx+v.cx)/2;hy=u.top+portraitY
     points=`${u.cx+side*49},${hy} ${v.cx-side*49},${hy}`
    }else{
-    const h=v.top-(kind==='relative'?82:25)-i%3*6
+    const h=v.top-(kind==='relative'?82+v.added:25)-i%3*6
     const start=u.cx+side*25,end=v.cx-side*25
     hx=(start+end)/2;hy=h
     const route=u.level===v.level?'':`${start},${u.top-19} ${channel},${u.top-19} ${channel},${h}`
@@ -1284,7 +1431,7 @@ function branchesDialog(){
  }
 }
 function drawRows(cluster,pos){
-  if(!cluster.length){W=cardWidth;H=cardHeight;return 0}
+  if(!cluster.length){W=cardWidth;H=cardHeight;db.plan={groups:[]};return 0}
   let rows=[],todo=[...cluster]
   while(todo.length){
    const ready=todo.filter(p=>p.parents.every(id=>pos.has(id)))
@@ -1331,8 +1478,9 @@ function drawRows(cluster,pos){
    })
    rowTop+=Math.max(...r.map(p=>cardText.get(p.id).height))+rowGap
   })
-  W=width
-  H=rowTop-rowGap
+  W=db.demo?width:alignBranches(rows,pos)
+  db.plan=planParents(cluster,pos,pitch)
+  H=rowTop-rowGap+db.plan.extra
   return generations
 }
 function render(){
@@ -1344,6 +1492,7 @@ treeStats=total+' '+(total===1?'pessoa':'pessoas')+'<em>◆</em>'+(db.general?re
 let nodes=''
 if(db.general)nodes=networkSVG(pos)
 else{
+paths=parentLines(db.plan,pos)
 let siblings=new Map(),couples=new Set(),segments=new Set()
 function line(d){if(!segments.has(d))paths+='<path d="'+d+'"/>';segments.add(d)}
 function couple(u,v){
@@ -1352,7 +1501,7 @@ function couple(u,v){
  nodes+=`<g transform="translate(${u} ${v})">${heart}</g>`
 }
 for(let p of people){
-let {cx,top}=pos.get(p.id),a=p.parents.map(id=>pos.get(id)).sort((a,b)=>a.cx-b.cx)
+let {cx,top}=pos.get(p.id)
 if(p.partner&&pos.has(p.partner)){
  let other=pos.get(p.partner)
  if(other.cx===cx+pitch&&other.top===top)couple(cx+pitch/2,top+portraitY)
@@ -1361,14 +1510,6 @@ if(p.sibling&&pos.has(p.sibling)&&pos.get(p.sibling).top===top){
  if(!siblings.has(p.sibling))siblings.set(p.sibling,new Set([pos.get(p.sibling).cx]))
  siblings.get(p.sibling).add(cx)
 }
-function join(u,v){
-let mid=Math.round(top-32+(u-W/2)/W*13)
-line(`M${u} ${v}V${mid}H${cx}V${top+portraitY}`)
-}
-if(a.length===2&&people.find(q=>q.id===p.parents[0])?.partner===p.parents[1]&&a[0].top===a[1].top&&a[1].cx-a[0].cx===pitch){
-let u=a[0].cx+pitch/2,v=a[0].top+portraitY
-couple(u,v);join(u,v)
-}else a.forEach(q=>join(q.cx,q.top+portraitY))
 }
 // Mostrar parentes declarados sem desenhar filiação onde ela não foi informada.
 const current=model.families.find(f=>f.id===reg.active)
@@ -1376,9 +1517,9 @@ if(!db.demo&&current){
  for(const {a,b,kind,label} of arisiaLinks(people,[current])){
   if(kind!=='relative'||!pos.has(a)||!pos.has(b))continue
   const [u,v]=[pos.get(a),pos.get(b)].sort((q,r)=>q.top-r.top)
-  if(u.top===v.top||v.top-u.top>cardHeight+rowGap)continue
+  if(v.level!==u.level+1)continue
   const side=u.cx<=v.cx?1:-1
-  const lane=v.top-49
+  const lane=v.top-60-v.added
   nodes+='<path stroke="#83488b" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="2 7" d="M'+(u.cx+side*29)+' '+(u.top+portraitY)+'V'+lane+'H'+(v.cx-side*23)+'V'+(v.top+portraitY)+'"><title>'+esc(label)+'</title></path>'
  }
 }
@@ -1397,11 +1538,11 @@ let el=document.createElement('article'),btn=document.createElement('button'),q=
 el.style.cssText='width:'+cardWidth+'px;height:'+cardText.get(p.id).height+'px;left:'+(q.cx-cardWidth/2)+'px;top:'+q.top+'px'
 btn.innerHTML='<svg viewBox="0 0 '+cardWidth+' '+cardText.get(p.id).height+'">'+plate(p)+'</svg>'
 btn.setAttribute('aria-label',p.name+' '+dates(p)+(p.familyNames?' · '+p.familyNames:''))
-if(db.general){
- btn.title=belongs(p.id).map(f=>[f.title,included(f,p.id).role].filter(Boolean).join(' · ')).join('\n')||p.familyNames
+{
+ if(db.general)btn.title=belongs(p.id).map(f=>[f.title,included(f,p.id).role].filter(Boolean).join(' · ')).join('\n')||p.familyNames
  const highlight=on=>{
   for(const edge of world.querySelectorAll('#lines [data-kind]')){
-   const match=edge.dataset.a===p.id||edge.dataset.b===p.id
+   const match=edge.dataset.a===p.id||edge.dataset.b===p.id||edge.dataset.mate===p.id
    edge.classList.toggle('emphasis',on&&match)
    edge.classList.toggle('dim',on&&!match)
   }
@@ -1642,7 +1783,7 @@ function focusOn(p){
  p=visiblePerson(p.id);if(!p||!positions.has(p.id))return;page(db.general?"general":"tree");let pt=positions.get(p.id);z=1;x=viewport.clientWidth/2-pt.cx;y=viewport.clientHeight/2-pt.top-portraitY;transform()
 }
 function help(){
- show(`<h2>Legenda da árvore</h2><p>♥  Casal\n♛  Patriarca ou matriarca\n⚠  Vínculo a revisar em Avisos\n☠  Falecimento\n❓  Situação desconhecida</p><p>Linhas verdes contínuas ligam pais e filhos. As azuis tracejadas ligam irmãos. O pontilhado lilás indica outros parentescos declarados. Na árvore individual, ele liga gerações vizinhas, como tios e sobrinhos. A borda azul-clara indica participação por filiação. Um único genitor já aparece ligado ao filho. Quando uma pessoa tem dois genitores vinculados e cada um pertence a uma família, ambos aparecem nas árvores um do outro. A aba Geral mostra todas as pessoas uma única vez.</p><p>Na árvore geral, siga as linhas coloridas pontilhadas até o nome de cada família. As faixas na base de cada cartão têm as mesmas cores. Cada quadro reúne as pessoas conectadas. Use Ramos para navegar entre os grupos.</p><p>Arraste a árvore ou use as setas para navegar. Use a roda do mouse ou dois dedos para ajustar o zoom. O botão de enquadramento mostra toda a família.</p><button class="primary" onclick="modal.close()">Entendi</button>`)
+ show(`<h2>Legenda da árvore</h2><p>♥  Casal\n♛  Patriarca ou matriarca\n⚠  Vínculo a revisar em Avisos\n☠  Falecimento\n❓  Situação desconhecida</p><p>Linhas verdes contínuas ligam pais e filhos. Cada grupo de filhos tem um ramo próprio. Passe o mouse sobre uma pessoa para destacar as linhas de filiação dela. As linhas azuis tracejadas ligam irmãos. O pontilhado lilás indica outros parentescos declarados. Na árvore individual, ele liga gerações vizinhas, como tios e sobrinhos. A borda azul-clara indica participação por filiação. Um único genitor já aparece ligado ao filho. Quando uma pessoa tem dois genitores vinculados e cada um pertence a uma família, ambos aparecem nas árvores um do outro. A aba Geral mostra todas as pessoas uma única vez.</p><p>Na árvore geral, siga as linhas coloridas pontilhadas até o nome de cada família. As faixas na base de cada cartão têm as mesmas cores. Cada quadro reúne as pessoas conectadas. Use Ramos para navegar entre os grupos.</p><p>Arraste a árvore ou use as setas para navegar. Use a roda do mouse ou dois dedos para ajustar o zoom. O botão de enquadramento mostra toda a família.</p><button class="primary" onclick="modal.close()">Entendi</button>`)
 }
 function show(html){modal.scrollTop=0;modal.innerHTML='<button class="icon" style="float:right;font-size:22px" aria-label="Fechar" onclick="modal.close()">×</button>'+html;modal.showModal()}
 const camera='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4l2-3h6l2 3h4v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>'
