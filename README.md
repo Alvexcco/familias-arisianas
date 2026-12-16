@@ -10,6 +10,8 @@ A coroa dourada identifica patriarcas e matriarcas. Clique em um retrato e use *
 
 ### Como ler os ramos
 
+O site distribui as gerações largas em várias fileiras para equilibrar a largura e a altura do desenho. Uma linha pode passar ao lado de um retrato e continuar até o irmão na fileira seguinte. Essa quebra não acrescenta uma geração. Os casais permanecem juntos. Os mesmos ajustes valem para a árvore geral e os arquivos PNG.
+
 Os filhos com o mesmo conjunto de genitores ficam no mesmo ramo. A linha que sai de uma pessoa indica que ela é o único genitor vinculado nessa árvore. Se os dois genitores são um casal declarado, a linha dos filhos de ambos sai do coração. Estar casado não acrescenta o cônjuge à filiação. Passe o mouse sobre um retrato para destacar as linhas de filiação dele. O desenho usa os mesmos vínculos na tela e na exportação.
 
 ## Fotos de skins
@@ -40,8 +42,8 @@ Abra **Geral** para ver todas as pessoas deste navegador, inclusive quem ainda n
 
 A visão geral abre enquadrada. Cada quadro reúne pessoas ligadas por parentesco ou por participação em famílias. Se alguém participa de duas famílias, o cartão aparece uma única vez e as duas famílias ficam no mesmo quadro. Isso também vale para famílias ligadas em sequência. Árvores sem conexão ficam em quadros separados. Uma pessoa sem família pode estar em um ramo se tiver parentes vinculados.
 
-- Siga os pontilhados coloridos até o nome de cada família. As faixas na base dos cartões repetem essas cores. A participação em uma família não cria um vínculo de filiação.
-- As linhas verdes contínuas ligam pais e filhos. O coração marca casais e o tracejado azul liga irmãos. O pontilhado lilás representa outros parentescos declarados, como tio, sobrinha, primo ou neta, quando a referência identifica uma pessoa sem ambiguidade.
+- Nos quadros com várias famílias, siga os pontilhados coloridos até o nome de cada família. Nos quadros com uma só família, passe o mouse sobre um retrato para ver sua linha de participação. As faixas na base dos cartões repetem essas cores. A participação em uma família não cria um vínculo de filiação.
+- As linhas verdes contínuas ligam pais e filhos. O coração marca casais e o tracejado azul liga irmãos que não têm um genitor em comum visível. O pontilhado lilás representa outros parentescos declarados, como tio, sobrinha, primo ou neta, quando a referência identifica uma pessoa sem ambiguidade.
 - Passe o mouse em um cartão para destacar os vínculos. Use **Ramos** para enquadrar um grupo ou localizar quem participa de mais de uma árvore. **Localizar** dá prioridade ao nome da pessoa e também busca famílias.
 - Em **Editar famílias**, marque todas as árvores da mesma pessoa. Se houver fichas distintas com o mesmo nome em famílias diferentes, confira **Pessoas → Nomes repetidos** antes de uni-las.
 - O PNG da aba **Geral** inclui todos os quadros, mesmo quando o zoom mostra só parte da árvore. A aba **Árvore** continua exibindo a família escolhida.
