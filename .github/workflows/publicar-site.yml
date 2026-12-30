@@ -12,28 +12,30 @@ on:
       servidor:
         description: Máquina para publicar o site
         type: choice
-        default: ubuntu-24.04-arm
+        default: ubuntu-slim
         options:
+          - ubuntu-slim
           - ubuntu-24.04-arm
           - ubuntu-24.04
-          - ubuntu-slim
 
 permissions: {}
 
-concurrency:
-  group: publicar-familias-main
-  cancel-in-progress: true
-
 jobs:
-  preparar:
+  publicar:
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ inputs.servidor || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 5
+    runs-on: ${{ inputs.servidor || 'ubuntu-slim' }}
+    timeout-minutes: 12
     permissions:
       contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
       - name: Preparar o site estático
         run: |
@@ -44,18 +46,17 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site/
-
-  publicar:
-    needs: preparar
-    runs-on: ${{ inputs.servidor || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 12
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
+      - name: Conferir a versão atual da main
+        id: conferir
+        shell: bash
+        run: |
+          atual=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$(git rev-parse HEAD)" = "$atual" ]; then
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "A main recebeu uma versão mais recente. Esta publicação será ignorada."
+          fi
       - name: Publicar no GitHub Pages
+        if: steps.conferir.outputs.publicar == 'true'
         id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
