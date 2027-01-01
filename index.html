@@ -152,7 +152,7 @@ summary{cursor:pointer}
 #locate{padding:0}
 .notice{background:#61442066;padding:10px 12px;border-left:3px solid #ffc069;color:#ffdc9b;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px;margin:13px 0}
 .cropbox{position:relative;width:min(100%,320px);margin:12px auto;aspect-ratio:1;background:#071827;border:1px solid var(--line)}
-#crop{width:100%;height:100%;touch-action:none;cursor:move}
+#crop{width:100%;height:100%;touch-action:none;cursor:move;background:radial-gradient(#986031,#341c10)}
 #placeholder{position:absolute;inset:0;display:grid;place-items:center}
 #placeholder .face{width:75%;height:75%}
 #scaleLabel{display:flex;align-items:center}
@@ -297,6 +297,7 @@ h2{font-size:31px}
 #lines [data-kind],#lines .underlay,#lines .joints,article{transition:opacity .23s ease,filter .22s ease}
 #lines [data-kind].emphasis{stroke:#fff5cb;stroke-width:5.5;filter:drop-shadow(0 0 5px #ffbc4e)}
 #world.tracing .underlay,#world.tracing .joints{opacity:.4}
+#world.tracing .bus{opacity:.35}
 #lines .dim{opacity:.25}
 article button{filter:drop-shadow(0 3px 0 #140b0673) drop-shadow(0 6px 7px #0c0909bd);transition:transform .19s ease,filter .22s ease}
 article:is(.secondary){filter:saturate(.58) brightness(.72)}
@@ -1203,39 +1204,11 @@ const $=id=>document.getElementById(id)
 let reg,db,storeDB,issues=[],screen='tree',busy=false,scope='',term=''
 const family=(id=reg.active)=>reg.families.find(f=>f.id===id)
 const membership=(f,id)=>f?.members.find(m=>m.id===id)
-// Sempre partir das participações informadas. Um vínculo automático nunca
-// inclui em cascata outros parentes ou famílias de um terceiro genitor.
+// Cada família mostra somente quem foi incluído nela. A filiação nunca puxa
+// genitores ou outros parentes que não participam dessa árvore.
 let rosters=new Map()
 function familyRosters(v){
- const homes=new Map(),sets=new Map()
- for(const f of v.families){
-  sets.set(f.id,new Map(f.members.map(m=>[m.id,m])))
-  for(const m of f.members){
-   if(!homes.has(m.id))homes.set(m.id,[])
-   homes.get(m.id).push(f.id)
-  }
- }
- for(const child of v.people){
-  const [a,b]=child.parents
-  // Mostrar também o único genitor conhecido, mesmo se for de outra árvore.
-  if(a&&!b)for(const fid of homes.get(child.id)||[]){
-   const members=sets.get(fid)
-   if(!members.has(a))members.set(a,{id:a,automatic:true,external:true,role:'Genitor de '+child.name,via:[]})
-   const m=members.get(a)
-   if(m.automatic&&!m.via.includes(child.id))m.via.push(child.id)
-  }
-  if(!a||!b||!homes.has(a)||!homes.has(b))continue
-  for(const [from,to] of [[a,b],[b,a]])for(const fid of homes.get(from)){
-   const members=sets.get(fid)
-   if(!members.has(to)){
-    const partner=members.get(from)
-    members.set(to,{id:to,automatic:true,level:partner.level,role:'Genitor de '+child.name,via:[]})
-   }
-   const m=members.get(to)
-   if(m.automatic){m.external=false;if(!m.via.includes(child.id))m.via.push(child.id)}
-  }
- }
- return sets
+ return new Map(v.families.map(f=>[f.id,new Map(f.members.map(m=>[m.id,m]))]))
 }
 const included=(f,id)=>rosters.get(f?.id)?.get(canonical(id))
 const roster=f=>Array.from(rosters.get(f.id).values())
@@ -1262,7 +1235,7 @@ function validate(v){
  for(let p of v.people){
   require(validID(p.id)&&validName(p.name))
   for(let k of ['birth','death','status','place','notes','photo','partner','sibling'])require(p[k]==null||typeof p[k]==='string')
-  require(!p.photo||/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(p.photo),'Foto inválida.')
+  require(!p.photo||/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(p.photo),'Foto inválida.')
   require(Array.isArray(p.parents)&&p.parents.length<=2&&p.parents.every(id=>ids.has(id)),'Confira os genitores de '+p.name+'. Há mais de dois ou falta um cadastro.')
   require(new Set(p.parents).size===p.parents.length,'Não repita o mesmo genitor para '+p.name+'.')
   require(!p.parents.includes(p.id),p.name+' não pode ser genitor de si mesmo.')
@@ -1420,7 +1393,7 @@ async function commit(next,after){
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 function rect(x,y,w,h,color){return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${color}"/>`}
 function avatar(p){
- if(p.photo)return `<image width="60" height="60" href="${esc(p.photo)}" preserveAspectRatio="xMidYMid slice"/>`
+ if(p.photo)return `<rect width="60" height="60" fill="#5e3a20"/><image width="60" height="60" href="${esc(p.photo)}" preserveAspectRatio="xMidYMid slice"/>`
  let seed=2166136261
  for(const c of p.name.normalize('NFC'))seed=Math.imul(seed^c.codePointAt(0),16777619)>>>0
  const pick=(bits,colors)=>colors[(seed>>>bits)%colors.length]
@@ -1566,6 +1539,10 @@ function layoutCards(people){
   cardText.set(p.id,{names,roles,height})
  }
 }
+// Ramo de louro do patriarca ou da matriarca; o outro lado é o espelho.
+const laurel='<path d="M44 108Q17 88 22 34" fill="none" stroke="#c9861f" stroke-width="3.5"/>'+
+ [[35,99,-80],[37,95,5],[25,85,-55],[29,80,25],[19,68,-35],[25,62,40],[18,50,-20],[25,45,50],[20,35,0]]
+ .map(([x,y,r])=>`<path transform="translate(${x} ${y}) rotate(${r})" d="M0 2L-6-6V-12L0-19 6-12V-6Z" fill="#ffd45c" stroke="#5a300f" stroke-width="2"/>`).join('')
 function plate(p,print=false){
  const {names,roles,height:h}=cardText.get(p.id)
  const lead=isLeader(p.role),c=113,dead=gone(p)
@@ -1584,9 +1561,13 @@ function plate(p,print=false){
  return `<defs>
   <linearGradient id="${id}g" x2="0" y2="1"><stop stop-color="#fff1a1"/><stop offset=".12" stop-color="#df8f2f"/><stop offset=".43" stop-color="#ffd173"/><stop offset="1" stop-color="#ae5e21"/></linearGradient>
   <linearGradient id="${id}p"><stop stop-color="#ce873e"/><stop offset=".14" stop-color="#f7cf8b"/><stop offset=".49" stop-color="#ffe9b1"/><stop offset=".88" stop-color="#f6cf8b"/><stop offset="1" stop-color="#ce873e"/></linearGradient>
-  <radialGradient id="${id}b"><stop stop-color="#986031"/><stop offset="1" stop-color="#341c10"/></radialGradient>
+  <linearGradient id="${id}r" x2="0" y2="1"><stop stop-color="#fff6c2"/><stop offset=".45" stop-color="#ffd968"/><stop offset="1" stop-color="#e9a834"/></linearGradient>
+   <radialGradient id="${id}b"><stop stop-color="#986031"/><stop offset="1" stop-color="#341c10"/></radialGradient>
   <clipPath id="${id}crop"><path d="M56 110V22H64V14H74V9H152V14H162V22H170V110Z"/></clipPath>
+  ${lead?`<radialGradient id="${id}a"><stop offset=".3" stop-color="#ffd65c" stop-opacity=".55"/><stop offset=".65" stop-color="#ffb52e" stop-opacity=".2"/><stop offset="1" stop-color="#ffb52e" stop-opacity="0"/></radialGradient>`:''}
  </defs>
+  ${lead?`<ellipse cx="${c}" cy="${h/2-6}" rx="158" ry="${h/2+48}" fill="url(#${id}a)" pointer-events="none"/><g transform="translate(${c} 60) scale(1.1) translate(${-c} -60)">`:''}
+ ${lead?`<g transform="translate(8 0)">${laurel}</g><g transform="translate(218 0) scale(-1 1)">${laurel}</g>`:''}
  <g stroke-linejoin="miter">
  <path fill="url(#${id}g)" stroke="#2c1709" stroke-width="5" d="M45 114V17H51V10H59V4H68V1H158V4H167V10H175V17H181V114Z"/>
  <path fill="url(#${id}b)" stroke="#7e4019" stroke-width="4" d="M54 111V22H61V15H70V10H156V15H165V22H172V111Z"/>
@@ -1594,16 +1575,16 @@ function plate(p,print=false){
  <path fill="#914616" d="M47 78H52V113H47ZM175 53H181V111H175ZM158 5H167V10H158Z"/>
  <g clip-path="url(#${id}crop)">${photo}</g>
  <path d="${base}" stroke="#2c1409" stroke-width="9" fill="#96551d"/>
- <path d="${base}" stroke="url(#${id}g)" stroke-width="5" fill="url(#${id}p)"/>
+ <path d="${base}" stroke="url(#${id}g)" stroke-width="5" fill="url(#${id}${lead?'r':'p'})"/>
  <path fill="none" stroke="#ae622a" stroke-width="2.5" d="M23 109H203M23 ${h-6}H203"/>
  <path fill="#ffefaa" d="M22 110H202V113H22Z"/>
  <g>${side}</g><g transform="translate(226 0) scale(-1 1)">${side}</g>
  </g>
  ${txt(names,134,25,25,700,'#251409','Livro, Cambria, Georgia, serif',182)}
- ${txt(roles,157+25*(names.length-1),21,20,600,'#553214','Fonte, Segoe UI, sans-serif',192)}
- ${lead?`<g transform="translate(90 -22) scale(1.9)">${crown}</g>`:''}
+ ${txt(roles,157+25*(names.length-1),21,20,600,lead?'#6a2a0a':'#553214','Fonte, Segoe UI, sans-serif',192)}
+ ${lead?`<g transform="translate(86 -28) scale(2.25)">${crown}</g>`:''}
  ${dead?`<g transform="translate(176 21)"><path fill="#271f19" stroke="#ffc975" stroke-width="3" d="M-12-19H12V-15H18V-9H21V10H17V15H12V20H-12V15H-17V10H-21V-10H-17V-15H-12Z"/><g transform="translate(-12 -12) scale(1.3)">${skull}</g></g>`:''}
- ${flagged||p.status?.includes('❓')?`<g transform="translate(47 22)"><circle r="17" fill="#ffc252" stroke="#502a14" stroke-width="4"/><text font-family="Arial" font-size="26" font-weight="bold" fill="#44230e" text-anchor="middle" y="9">${flagged?'!':'?'}</text></g>`:''}`
+ ${flagged||p.status?.includes('❓')?`<g transform="translate(47 22)"><circle r="17" fill="#ffc252" stroke="#502a14" stroke-width="4"/><text font-family="Arial" font-size="26" font-weight="bold" fill="#44230e" text-anchor="middle" y="9">${flagged?'!':'?'}</text></g>`:''}${lead?'</g>':''}`
 }
 function sceneLighting(){
  const dust=document.createElement('div')
@@ -1781,6 +1762,41 @@ function parentLines(plan,pos){
  }
  return out
 }
+// Irmãos da mesma geração dividem um único traço, com uma descida por pessoa.
+function onSiblingBus({kind,a,b},byId,pos){
+ if(kind!=='sibling'||!byId.has(a)||!byId.has(b))return false
+ return pos.get(a).top===pos.get(b).top&&!byId.get(a).parents.some(id=>byId.get(b).parents.includes(id))
+}
+function siblingLines(people,pos,links){
+ if(db.compactKin||people.some(p=>pos.get(p.id).drop>0))return ''
+ const byId=new Map(people.map(p=>[p.id,p])),up=new Map()
+ const root=id=>up.has(id)?root(up.get(id)):id
+ const pairs=(links||arisiaLinks(people,model.families.filter(f=>f.id===reg.active))).filter(l=>onSiblingBus(l,byId,pos))
+ for(const {a,b} of pairs)if(root(a)!==root(b))up.set(root(b),root(a))
+ const groups=new Map()
+ for(const id of new Set(pairs.flatMap(l=>[l.a,l.b]))){
+  const key=root(id)
+  if(!groups.has(key))groups.set(key,[])
+  groups.get(key).push(id)
+ }
+ // Quem tem linha de genitor desce ao lado, para os dois traços não se confundirem.
+ const x=id=>pos.get(id).cx+(byId.get(id).parents.some(p=>byId.has(p))?44:0)
+ const ends=new Map()
+ let out=''
+ for(const ids of [...groups.values()].map(g=>g.sort((a,b)=>x(a)-x(b))).sort((a,b)=>x(a[0])-x(b[0]))){
+  const top=pos.get(ids[0]).top,yy=top+portraitY,left=x(ids[0]),right=x(ids.at(-1))
+  if(!ends.has(top))ends.set(top,[])
+  const row=ends.get(top),free=row.findIndex(end=>end+30<=left),lane=free<0?row.length:free
+  row[lane]=right
+  const y=top-[18,9,27][lane%3],path=(a,b)=>route([[a,yy],[a,y],[b,y],[b,yy]],13)
+  const middle=ids.slice(1,-1).map(x)
+  const d=path(left,right)+middle.map(m=>`M${m} ${y}V${yy}`).join('')
+  out+=`<g class="bus" stroke-linecap="round"><path class="underlay" d="${d}" stroke="#301b0b" stroke-width="8"/><path d="${d}" stroke="#fff2cc" stroke-width="3.6" stroke-dasharray="10 9"/>${middle.map(m=>`<circle cx="${m}" cy="${y}" r="5.5" fill="#fff2cc" stroke="#301b0b" stroke-width="2"/>`).join('')}</g>`
+  // Caminhos invisíveis que só acendem ao destacar uma pessoa.
+  for(const {a,b} of pairs)if(ids.includes(a))out+=`<path data-kind="sibling" data-a="${a}" data-b="${b}" d="${path(x(a),x(b))}" stroke="transparent" stroke-width="3.6"/>`
+ }
+ return out
+}
 function kinLines(people,pos,links,step=pitch){
  let out=''
  const byId=new Map(people.map(p=>[p.id,p]))
@@ -1789,6 +1805,7 @@ function kinLines(people,pos,links,step=pitch){
  for(const {kind,a,b,label} of links||arisiaLinks(people,current)){
   if(kind==='parent'||!byId.has(a)||!byId.has(b))continue
   if(kind!=='partner'&&compact)continue
+  if(onSiblingBus({kind,a,b},byId,pos))continue
   let [u,v]=[pos.get(a),pos.get(b)].sort((a,b)=>a.top-b.top||a.cx-b.cx)
   const attrs=`data-kind="${kind}" data-a="${a}" data-b="${b}"`
   const beside=u.top===v.top&&Math.abs(v.cx-u.cx-step)<.01
@@ -1851,7 +1868,9 @@ function generationsFor(cluster){
   for(const id of p.parents){ancestors.add(id);for(const ref of above.get(id)||[])ancestors.add(ref)}
   above.set(p.id,ancestors)
  }
- const pairs=cluster.flatMap(p=>[p.partner,p.sibling].filter(id=>ids.has(id)&&!above.get(id).has(p.id)&&!above.get(p.id).has(id)).map(id=>[p.id,id]))
+ const written=(db?.general?db.links:arisiaLinks(cluster,model.families.filter(f=>f.id===reg.active))).filter(l=>l.kind==='sibling')
+ const pairs=cluster.flatMap(p=>[p.partner,p.sibling].map(id=>[p.id,id])).concat(written.map(l=>[l.a,l.b]))
+  .filter(([a,b])=>ids.has(a)&&ids.has(b)&&!above.get(a).has(b)&&!above.get(b).has(a))
  const original=new Map(levels)
  for(let i=0;i<=cluster.length;i++){
   let changed=false
@@ -1927,7 +1946,7 @@ function networkSVG(pos){
    marks+=`<g data-family="${f.id}"><rect x="${f.cx-144}" y="${y+18}" width="288" height="48" rx="5" stroke="${f.color}" stroke-width="2" fill="#fff6d8"/><text x="${f.cx}" y="${y+49}" font-family="Arial, sans-serif" font-weight="bold" font-size="${size}" text-anchor="middle" fill="${f.color}" stroke="none" ${f.title.length>28?'textLength="262" lengthAdjust="spacingAndGlyphs"':''}>${esc(f.title)}</text></g>`
 
   })
-  edges+=parentLines(branch.plan,pos,true)
+  edges+=siblingLines(branch.people,pos,branch.links)+parentLines(branch.plan,pos,true)
   edges+=kinLines(branch.people,pos,branch.links,310)
  }
  return frames+edges+marks
@@ -2243,7 +2262,7 @@ db.gens=generations
 let nodes=db.general?networkSVG(pos):kinLines(people,pos)
 if(!db.general)paths=parentLines(db.plan,pos)
 positions=pos
-world.innerHTML='<svg id="lines" fill="none" stroke="#ffdb7c" stroke-width="4" stroke-linejoin="round">'+paths+nodes+'</svg>'
+world.innerHTML='<svg id="lines" fill="none" stroke="#ffdb7c" stroke-width="4" stroke-linejoin="round">'+(db.general?'':siblingLines(people,pos))+paths+nodes+'</svg>'
 list.innerHTML=''
 for(let p of people){
 let el=document.createElement('article'),btn=document.createElement('button'),q=pos.get(p.id)
@@ -2467,6 +2486,7 @@ function show(html){highlightKin(null);modal.classList.remove('preview');modal.s
 const camera='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4l2-3h6l2 3h4v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>'
 // O fundo deve ser verde e uniforme em boa parte da borda. O preenchimento
 // a partir de fora preserva detalhes verdes isolados, como olhos e acessórios.
+// Acha a cor lisa da borda (branco, verde ou outra) e apaga só o que se liga a ela.
 function keyBackground(source){
  const {width:w,height:h}=source
  const clean=document.createElement('canvas')
@@ -2477,20 +2497,26 @@ function keyBackground(source){
  const border=[]
  for(let x=0;x<w;x++)border.push(x,(h-1)*w+x)
  for(let y=1;y<h-1;y++)border.push(y*w,y*w+w-1)
- const isGreen=(i,min)=>data[i+1]>=72&&data[i+1]-Math.max(data[i],data[i+2])>min
- const samples=border.filter(n=>data[n*4+3]>200&&isGreen(n*4,48))
- const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)]
- const key=[0,1,2].map(c=>median(samples.map(n=>data[n*4+c])))
- const uniform=samples.filter(n=>key.every((v,c)=>Math.abs(data[n*4+c]-v)<34))
- const automatic=uniform.length>=border.length*.48
+ const opaque=border.filter(n=>data[n*4+3]>200),colors=new Map()
+ for(const n of opaque){
+  const bin=[0,1,2].map(c=>data[n*4+c]>>5).join()
+  if(!colors.has(bin))colors.set(bin,[])
+  colors.get(bin).push(n)
+ }
+ const common=[...colors.values()].sort((a,b)=>b.length-a.length)[0]||[]
+ const key=[0,1,2].map(c=>common.length?common.reduce((sum,n)=>sum+data[n*4+c],0)/common.length:255)
+ const distance=i=>Math.max(...key.map((v,c)=>Math.abs(data[i+c]-v)))
+ const green=key[1]>=72&&key[1]-Math.max(key[0],key[2])>48,light=Math.min(...key)>=200
+ const share=opaque.filter(n=>distance(n*4)<34).length/border.length
  const transparent=border.filter(n=>data[n*4+3]<32).length>border.length*.6
+ const isGreen=i=>data[i+1]>=72&&data[i+1]-Math.max(data[i],data[i+2])>Math.max(32,data[i+1]*.24)
  const mask=new Uint8Array(w*h),queue=new Uint32Array(w*h)
  let tail=0
  function visit(n){
   if(mask[n])return
   const i=n*4
   mask[n]=1
-  if(data[i+3]<32||isGreen(i,Math.max(32,data[i+1]*.24))){
+  if(data[i+3]<32||(green?isGreen(i):distance(i)<=34)){
    mask[n]=2
    queue[tail++]=n
   }
@@ -2503,16 +2529,22 @@ function keyBackground(source){
   if(n>=w)visit(n-w)
   if(n<w*(h-1))visit(n+w)
  }
- // Remove o reflexo verde que a compressão JPEG deixa na borda.
+ // Apaga o fundo e suaviza a borda, sem deixar contorno claro nem reflexo verde.
  for(let n=0;n<mask.length;n++){
   const i=n*4
-  if(mask[n]===2)data[i+3]=0
-  else if(data[i+1]>Math.max(data[i],data[i+2])&&
-    (mask[n]===1||mask[n-w]===1||mask[n+w]===1||mask[n-1]===1||mask[n+1]===1)){
-   data[i+1]=Math.max(data[i],data[i+2])
+  if(mask[n]===2){data[i+3]=0;continue}
+  const edge=mask[n]===1||mask[n-w]===1||mask[n+w]===1||mask[n-1]===1||mask[n+1]===1
+  if(!edge)continue
+  if(green){
+   if(data[i+1]>Math.max(data[i],data[i+2]))data[i+1]=Math.max(data[i],data[i+2])
+  }else{
+   const d=distance(i)
+   if(d<80)data[i+3]=Math.min(data[i+3],Math.round(255*(d-34)/46))
   }
  }
  ctx.putImageData(frame,0,0)
+ // Se quase nada sobraria, a cor da borda é a própria foto: não remover sozinho.
+ const automatic=share>=(green||light?.4:.75)&&tail<w*h*.95
  return {clean,automatic,transparent}
 }
 
@@ -2552,10 +2584,10 @@ function skinHead(source){
 function photoDialog(p){
  show(`<div id="photoEditor"><h2>Foto de perfil</h2><p>${esc(p.name)}</p>
  <div class="cropbox"><canvas id="crop" width="320" height="320" aria-label="Prévia do rosto. Arraste ou use as setas para mover." tabindex="0"></canvas><div id="placeholder">${face(p)}</div></div>
- <p id="guidance" role="status">Para recortar o rosto automaticamente, escolha uma imagem de frente com fundo verde liso.</p>
+ <p id="guidance" role="status">Escolha uma imagem de frente. Fundo liso branco ou verde sai sozinho.</p>
  <div id="photoOptions" hidden>
   <div class="photo-switches">
-   <label><input type="checkbox" id="greenKey">Remover fundo verde</label>
+   <label><input type="checkbox" id="greenKey">Remover fundo</label>
    <label><input type="checkbox" id="onlyHead">Só o rosto</label>
   </div>
   <label id="scaleLabel">Zoom<input id="slider" type="range" min="0.4" max="6" value="1" step="0.01"><output id="zoomValue" for="slider">100%</output></label>
@@ -2576,7 +2608,7 @@ function photoDialog(p){
   const w=box.width*scale,h=box.height*scale
   dx=Math.max(-w/2,Math.min(w/2,dx))
   dy=Math.max(-h/2,Math.min(h/2,dy))
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size)
+  ctx.clearRect(0,0,size,size)
   ctx.imageSmoothingEnabled=!(crop&&scale>=1)
   ctx.imageSmoothingQuality='high'
   ctx.drawImage(src,box.left,box.top,box.width,box.height,(size-w)/2+dx,(size-h)/2+dy,w,h)
@@ -2594,6 +2626,22 @@ function photoDialog(p){
   onlyHead.checked=!!head&&(head.shoulders||keyed.automatic)&&!!(removeGreen.checked||keyed.transparent)
   reset()
  }
+ function use(image){
+  const factor=Math.min(1,1600/Math.max(image.width,image.height))
+  const src=document.createElement('canvas')
+  src.width=Math.max(1,Math.round(image.width*factor))
+  src.height=Math.max(1,Math.round(image.height*factor))
+  src.getContext('2d').drawImage(image,0,0,src.width,src.height)
+  keyed=keyBackground(src);original=src
+  removeGreen.checked=keyed.automatic
+  $('placeholder').hidden=true;$('photoOptions').hidden=false
+  prepare();save.disabled=false
+ }
+ if(p.photo){
+  const saved=new Image()
+  saved.src=p.photo
+  saved.decode().then(()=>{if(c.isConnected&&!original)use(saved)}).catch(()=>{})
+ }
  $('cancelPhoto').onclick=()=>detail(p)
  $('choosePhoto').onclick=()=>fileInput.click()
  fileInput.onchange=async()=>{
@@ -2605,15 +2653,7 @@ function photoDialog(p){
   try{
    bitmap=await createImageBitmap(file)
    if(!c.isConnected)return
-   const factor=Math.min(1,1600/Math.max(bitmap.width,bitmap.height))
-   const src=document.createElement('canvas')
-   src.width=Math.max(1,Math.round(bitmap.width*factor))
-   src.height=Math.max(1,Math.round(bitmap.height*factor))
-   src.getContext('2d').drawImage(bitmap,0,0,src.width,src.height)
-   keyed=keyBackground(src);original=src
-   removeGreen.checked=keyed.automatic
-   $('placeholder').hidden=true;$('photoOptions').hidden=false
-   prepare();save.disabled=false
+   use(bitmap)
   }catch{
    message.textContent='Não consegui abrir a foto. Tente um arquivo JPG, PNG ou WebP.'
    save.disabled=!original
@@ -2638,7 +2678,7 @@ function photoDialog(p){
   commit({...reg,people:reg.people.map(v=>v.id===p.id?edited:v)},()=>detail(edited))
  }
  if(p.photo)$('removePhoto').onclick=()=>{if(confirm('Remover a foto de '+p.name+' e restaurar o avatar?'))update(undefined)}
- save.onclick=()=>{if(original)update(c.toDataURL('image/jpeg',.95))}
+ save.onclick=()=>{if(original)update(c.toDataURL('image/webp',.92))}
 }
 
 function linkRelative(p){
@@ -2819,7 +2859,7 @@ function parentRoleChanged(id,families){
 }
 function manageMembership(p){
  if(!reg.families.length)return fresh()
- show(`<h2>Famílias de ${esc(p.name)}</h2><p>Marque as participações diretas. As participações por filiação são calculadas pelo sistema.</p><form id="linksForm">${checks(p)}<p class="notice" id="live" hidden></p><button class="primary">Salvar participação</button></form>`)
+ show(`<h2>Famílias de ${esc(p.name)}</h2><p>Marque as famílias das quais essa pessoa faz parte.</p><form id="linksForm">${checks(p)}<p class="notice" id="live" hidden></p><button class="primary">Salvar participação</button></form>`)
  let form=$('linksForm');$('live').insertAdjacentHTML('beforebegin','<div class="automatic" id="autoMessage"></div>')
  const next=()=>{
   const families=assign(p.id,new FormData(form))
@@ -2936,7 +2976,7 @@ function edit(p={id:uid(),parents:[]},parents=p.parents,defaultID){
   const file=$('pic').files[0]
   if(file)try{
    let im=await createImageBitmap(file),c=document.createElement('canvas'),s=Math.min(im.width,im.height)
-   c.width=c.height=320;c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,320,320);q.photo=c.toDataURL('image/jpeg',.86);im.close()
+   c.width=c.height=320;c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,320,320);const cut=keyBackground(c);q.photo=(cut.automatic?cut.clean:c).toDataURL('image/webp',.92);im.close()
   }catch{return alert('Não foi possível abrir essa foto.')}
   const same=reg.people.filter(a=>a.id!==q.id&&normalizeName(a.name)===normalizeName(q.name))
   if(same.length&&(!p.name||normalizeName(p.name)!==normalizeName(q.name))){
